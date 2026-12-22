@@ -439,6 +439,11 @@ pub fn main(id: Option<String>) {
                 let _ = GetWindowRect(hwnd, &mut r);
                 let n = o.note.id.bytes().map(|b| b as i32).sum::<i32>() % 9 - 4;
                 let _ = SetWindowPos(hwnd, None, r.left + n * 46, r.top + n * 24, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                // opened again after an update: back where it was
+                let p: Vec<i32> = std::env::var("RUSTED_RECT").unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+                if let [x, y, w, h] = p[..] {
+                    let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
                 SetTimer(Some(hwnd), 1, 1500, None);
                 o.place();
                 o.look();

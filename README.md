@@ -25,6 +25,12 @@ Written in Rust with Win32 and Direct2D. No WebView, no Electron, one small `rus
 > [!NOTE]
 > The installer is not code-signed yet, so Windows SmartScreen may show a warning.
 
+### Updates
+
+From version 1.4.0, Rusted looks for new versions here on GitHub once a day and installs them by itself while the computer is not in use. Each download is checked against the SHA-256 published with the release. In **Rusted Settings > Updates** you can switch to notifications only, change how often it checks, or turn it off.
+
+### Uninstall
+
 To remove Rusted, uninstall it like any other app. The uninstaller restores what Rusted changed.
 
 ## What you get
@@ -92,7 +98,7 @@ Every app is part of the same program. Open them from Search or the Dock, or sta
 | Command | Opens |
 | --- | --- |
 | `rusted.exe` | The shell: menu bar, Dock, Search (Alt+Space) and, in shell mode, the desktop |
-| `rusted.exe settings [page]` | Rusted Settings (pages: general, appearance, menubar, dock, search, desktop, defaultapps, files, notes, photos, calculator, about) |
+| `rusted.exe settings [page]` | Rusted Settings (pages: general, appearance, menubar, dock, search, desktop, defaultapps, files, notes, photos, calculator, updates, about) |
 | `rusted.exe files [folder]` | Files, the File Explorer replacement |
 | `rusted.exe notes [file]` | Notes, the Notepad replacement |
 | `rusted.exe photos [file]` | Photos, the image viewer |

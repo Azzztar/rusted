@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const SIDE_W: f32 = 236.0;
 const PAD: f32 = 32.0;
 
-const PAGES: [(&str, char); 12] = [
+const PAGES: [(&str, char); 13] = [
     ("General", '\u{E713}'),
     ("Appearance", '\u{E790}'),
     ("Menu Bar", '\u{E8A0}'),
@@ -27,6 +27,7 @@ const PAGES: [(&str, char); 12] = [
     ("Notes", '\u{E70F}'),
     ("Photos", '\u{EB9F}'),
     ("Calculator", '\u{E8EF}'),
+    ("Updates", '\u{E895}'),
     ("About", '\u{E946}'),
 ];
 
@@ -106,6 +107,8 @@ const B_FOLDER: u32 = 16;
 const B_TWEAKS: u32 = 17;
 const B_PERSONALIZE: u32 = 18;
 const B_COPY_TASKBAR: u32 = 19;
+const B_UPDATE: u32 = 20;
+const B_NEWS: u32 = 21;
 
 // hit ids
 const H_PAGE: u32 = 50;
@@ -287,8 +290,20 @@ fn page(i: usize) -> Vec<Row> {
             row("Number format", "", Seg("calc_format", &[("en", "1,234.5"), ("id", "1.234,5"), ("space", "1 234.5"), ("plain", "1234.5")])),
             row("Keep on top", "The Calculator window stays above other windows.", Toggle("calc_ontop")),
         ],
+        11 => {
+            let (text, label) = crate::update::status();
+            vec![
+                head("Version"),
+                row(&format!("Rusted {}", crate::update::VERSION), &text, Button(B_UPDATE, label)),
+                row("What is new", "Opens the release notes on GitHub.", Button(B_NEWS, "Open")),
+                head("Automatic updates"),
+                row("When an update is available", "Install: Rusted updates itself while the computer is not in use and no Rusted app is open, then restarts. Notify: you are told and choose when.", Seg("update_mode", &[("auto", "Install"), ("notify", "Notify"), ("off", "Off")])),
+                row("Check for updates", "How often Rusted looks for a new version on GitHub. No personal data is sent.", Seg("update_every", &[("6h", "6 Hours"), ("day", "Daily"), ("week", "Weekly")])),
+                row("Tell me after an update", "Shows a notification when a new version was installed.", Toggle("update_banner")),
+            ]
+        }
         _ => vec![
-            head(concat!("Rusted ", env!("CARGO_PKG_VERSION"))),
+            head(&format!("Rusted {}", crate::update::VERSION)),
             row("A lightweight desktop for Windows", "Menu bar, Dock, Search, desktop, System Settings, Files, Notes, Photos, Media Player, Task Manager and more in one small program written in Rust.", Info),
             row("Emergency key", "Ctrl+Alt+Shift+E closes Rusted and starts Explorer again.", Info),
             row("Settings file", "All settings are stored in %APPDATA%\\Rusted.", Button(B_FOLDER, "Show")),
@@ -413,6 +428,11 @@ impl Settings {
             }
             B_DEFAULTS => ctx::open("ms-settings:defaultapps"),
             B_PERSONALIZE => ctx::open("ms-settings:personalization"),
+            B_UPDATE => {
+                crate::update::press(self.hwnd);
+                self.rows = page(self.page);
+            }
+            B_NEWS => ctx::open(&crate::update::page()),
             B_TWEAKS => ctx::open("rusted:tweaks"),
             B_FOLDER => ctx::open(&cfg::dir().to_string_lossy()),
             B_PICTURE => {
@@ -821,6 +841,9 @@ impl App for Settings {
                 Some(LRESULT(0))
             }
             ctx::WM_APPS => {
+                if self.page == 11 {
+                    self.rows = page(self.page);
+                }
                 appkit::redraw(hwnd);
                 Some(LRESULT(0))
             }

@@ -60,6 +60,7 @@ mod ui;
 mod startup;
 mod sys;
 mod trash;
+mod update;
 mod wins;
 mod winui;
 
@@ -361,6 +362,13 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 alarms::show_banner();
             } else {
                 alarms::poll();
+            }
+            LRESULT(0)
+        }
+        update::WM_UPDATE => {
+            // the installer starts the new version, so Explorer is not brought back in shell mode
+            if update::begin(wp.0 == 1) {
+                PostQuitMessage(0);
             }
             LRESULT(0)
         }
@@ -1160,6 +1168,7 @@ fn main() {
         SetTimer(Some(msg), T_CLOCK, 1000, None);
         SetTimer(Some(msg), T_STATUS, 4000, None);
         SetTimer(Some(msg), T_WINS, 1500, None);
+        update::start();
 
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {

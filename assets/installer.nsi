@@ -2,8 +2,13 @@
 ; Build: copy rusted.exe to dist\, then run makensis assets\installer.nsi
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
-!define VERSION "1.3.4"
+; Rusted updates itself with: RustedSetup.exe /S /UPDATE [/KEEPSHELL]
+Var Update
+Var KeepShell
+
+!define VERSION "1.4.0"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Rusted"
 !define WINLOGON "Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -63,6 +68,9 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Attar"
 
 Section "Rusted (required)" SecMain
   SectionIn RO
+  ; the Rusted that started the update is closing by itself
+  StrCmp $Update "1" 0 +2
+  Sleep 1500
   !insertmacro CloseRusted
 
   ; replace the earlier "Rupa" build
@@ -130,10 +138,12 @@ SectionEnd
 
 ; hidden: when the option above is not selected, that choice is saved too
 Section "-Startup choice"
+  StrCmp $Update "1" startup_done
   SectionGetFlags ${SecStartup} $0
   IntOp $0 $0 & ${SF_SELECTED}
   IntCmp $0 0 0 +2 +2
   ExecWait '"$INSTDIR\rusted.exe" --autostart 0'
+  startup_done:
 SectionEnd
 
 Section /o "Use Rusted as the Windows shell (replaces Explorer)" SecShell
@@ -142,6 +152,21 @@ Section /o "Use Rusted as the Windows shell (replaces Explorer)" SecShell
   DeleteRegValue HKCU "${RUN}" "Rusted"
   MessageBox MB_OK|MB_ICONINFORMATION "Rusted will replace Explorer the next time you sign in.$\r$\n$\r$\nEmergency: press Ctrl+Alt+Shift+E to start Explorer again. To return permanently, open the Rusted menu and choose Remove Rusted and Return to Explorer, or uninstall Rusted." /SD IDOK
 SectionEnd
+
+; hidden: after an update Rusted starts again
+Section "-Restart"
+  StrCmp $Update "1" 0 restart_done
+  StrCmp $KeepShell "1" 0 +2
+  WriteRegStr HKCU "${WINLOGON}" "Shell" '"$INSTDIR\rusted.exe" --login'
+  Exec '"$INSTDIR\rusted.exe"'
+  restart_done:
+SectionEnd
+
+Function .onInstFailed
+  ; the earlier version is still there
+  StrCmp $Update "1" 0 +2
+  Exec '"$INSTDIR\rusted.exe"'
+FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "Menu bar, Dock, Search, Files, Notes, Photos, Calculator, Windows Tweaks and Rusted Settings, with Start menu shortcuts."
@@ -152,6 +177,20 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function .onInit
+  ; an update changes only the program: every choice made earlier stays as it is
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  IfErrors not_update
+  StrCpy $Update "1"
+  SectionSetFlags ${SecFiles} 0
+  SectionSetFlags ${SecStartup} 0
+  ClearErrors
+  ${GetOptions} $R0 "/KEEPSHELL" $R1
+  IfErrors +2
+  StrCpy $KeepShell "1"
+  Return
+  not_update:
   ; an update keeps "do not start at sign-in" when it was chosen in Rusted Settings
   ClearErrors
   FileOpen $0 "$APPDATA\Rusted\settings.ini" r
