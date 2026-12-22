@@ -271,12 +271,12 @@ impl App for Recorder {
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
         let x = 26.0;
         let cw = w - 52.0;
-        self.kit.heading(s, "Sound Recorder", "", x, 20.0, cw - 150.0);
-        appkit::button(s, w - 26.0 - 130.0, 26.0, 130.0, 32.0, "Show in Files", self.kit.hover == Some(H_FOLDER), false, true);
-        self.kit.hits.add(H_FOLDER, w - 156.0, 26.0, 130.0, 32.0);
+        ui::bar(s, 0.0, w, "Sound Recorder", "");
+        appkit::button(s, w - 134.0, 11.0, 120.0, 30.0, "Show in Files", self.kit.hover == Some(H_FOLDER), false, true);
+        self.kit.hits.add(H_FOLDER, w - 134.0, 11.0, 120.0, 30.0);
         // recording card
-        ui::card(s, x, 78.0, cw, 190.0);
-        let mid = 78.0 + 62.0;
+        ui::card(s, x, 62.0, cw, 190.0);
+        let mid = 62.0 + 62.0;
         let live = self.live.clone();
         let levels = live.as_ref().map(|l| l.levels.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_default();
         let n = ((cw - 40.0) / 6.0) as usize;
@@ -287,23 +287,23 @@ impl App for Recorder {
         }
         let secs = live.as_ref().map(|l| l.len.load(Ordering::Relaxed) as f32 / RATE as f32).unwrap_or(0.0);
         let paused = live.as_ref().map(|l| l.pause.load(Ordering::Relaxed)).unwrap_or(false);
-        s.text(&clock(secs), x + 20.0, 206.0, 120.0, 44.0, 28.0, 300, FG, Align::L);
-        s.text(if live.is_none() { "Ready to record" } else if paused { "Paused" } else { "Recording" }, x + 130.0, 206.0, 160.0, 44.0, T_BODY, 400, DIM, Align::L);
+        s.text(&clock(secs), x + 20.0, 190.0, 120.0, 44.0, 28.0, 300, FG, Align::L);
+        s.text(if live.is_none() { "Ready to record" } else if paused { "Paused" } else { "Recording" }, x + 130.0, 190.0, 160.0, 44.0, T_BODY, 400, DIM, Align::L);
         let bx = x + cw - 70.0;
         if live.is_some() {
-            appkit::button(s, bx - 104.0, 212.0, 90.0, 32.0, if paused { "Resume" } else { "Pause" }, self.kit.hover == Some(H_PAUSE), false, true);
-            self.kit.hits.add(H_PAUSE, bx - 104.0, 212.0, 90.0, 32.0);
+            appkit::button(s, bx - 104.0, 196.0, 90.0, 32.0, if paused { "Resume" } else { "Pause" }, self.kit.hover == Some(H_PAUSE), false, true);
+            self.kit.hits.add(H_PAUSE, bx - 104.0, 196.0, 90.0, 32.0);
         }
-        s.circle(bx + 26.0, 228.0, 26.0, alpha(FG, 0.12));
+        s.circle(bx + 26.0, 212.0, 26.0, alpha(FG, 0.12));
         let r = 21.0 + self.kit.fade(H_REC);
         if live.is_some() {
-            s.rrect(bx + 16.0, 218.0, 20.0, 20.0, 5.0, ui::RED);
+            s.rrect(bx + 16.0, 202.0, 20.0, 20.0, 5.0, ui::RED);
         } else {
-            s.circle(bx + 26.0, 228.0, r, ui::RED);
+            s.circle(bx + 26.0, 212.0, r, ui::RED);
         }
-        self.kit.hits.add(H_REC, bx, 202.0, 52.0, 52.0);
+        self.kit.hits.add(H_REC, bx, 186.0, 52.0, 52.0);
         // recordings
-        let ly = 286.0;
+        let ly = 268.0;
         self.kit.view_h = h - ly - 12.0;
         s.clip(x, ly, cw, self.kit.view_h);
         self.kit.content_begin(s);

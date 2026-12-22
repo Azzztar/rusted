@@ -1,5 +1,5 @@
 //! Paint: brush, eraser, fill, shapes, text, colour picker and selection on a plain picture in memory.
-use crate::appkit::{self, App, Spec, BG, LINE, SIDEBAR};
+use crate::appkit::{self, App, Spec, BG, LINE};
 use crate::clip;
 use crate::gfx::{alpha, rgb, Align, Px, Surface, ACCENT, DIM, FG};
 use crate::icons::Kind;
@@ -698,29 +698,28 @@ impl App for Paint {
         s.unclip();
 
         // toolbar
-        s.rrect(0.0, 0.0, w, TOP, 0.0, BG);
-        s.line(0.0, TOP - 0.5, w, TOP - 0.5, LINE, 1.0);
+        s.rrect(SIDE, 0.0, w - SIDE, TOP, 0.0, BG);
+        s.line(SIDE, TOP - 0.5, w, TOP - 0.5, LINE, 1.0);
         let hov = self.kit.hover;
-        for (id, x, bw, l) in [(H_FILE, 12.0, 64.0, "File"), (H_IMAGE, 84.0, 74.0, "Image")] {
-            s.rrect(x, 11.0, bw, 30.0, 8.0, alpha(FG, if hov == Some(id) { 0.14 } else { 0.07 }));
+        for (id, x, bw, l) in [(H_FILE, SIDE + 12.0, 60.0, "File"), (H_IMAGE, SIDE + 78.0, 72.0, "Image")] {
+            s.rrect(x, 11.0, bw, 30.0, 15.0, alpha(FG, if hov == Some(id) { 0.14 } else { 0.07 }));
             s.text(l, x + 12.0, 11.0, bw - 30.0, 30.0, 13.0, 600, FG, Align::L);
             s.glyph('\u{E70D}', x + bw - 22.0, 11.0, 16.0, 30.0, 8.0, DIM);
             self.kit.hits.add(id, x, 11.0, bw, 30.0);
         }
-        for (id, x, g, on) in [(H_UNDO, 176.0, '\u{E7A7}', !self.undo.is_empty()), (H_REDO, 210.0, '\u{E7A6}', !self.redo.is_empty()), (H_COPY, 244.0, '\u{E8C8}', true), (H_SAVE, 278.0, '\u{E74E}', self.dirty)] {
+        for (id, x, g, on) in [(H_UNDO, SIDE + 158.0, '\u{E7A7}', !self.undo.is_empty()), (H_REDO, SIDE + 190.0, '\u{E7A6}', !self.redo.is_empty()), (H_COPY, SIDE + 222.0, '\u{E8C8}', true), (H_SAVE, SIDE + 254.0, '\u{E74E}', self.dirty)] {
             appkit::icon_button(s, x, 11.0, 30.0, g, hov == Some(id), on);
             self.kit.hits.add(id, x, 11.0, 30.0, 30.0);
         }
-        s.text("Size", 322.0, 11.0, 34.0, 30.0, 12.0, 500, DIM, Align::L);
-        appkit::slider(s, 360.0, 14.0, 150.0, (self.size - 1.0) / 59.0, hov == Some(H_SIZE));
-        self.kit.hits.add(H_SIZE, 352.0, 11.0, 166.0, 30.0);
-        s.text(&format!("{} px", self.size), 520.0, 11.0, 46.0, 30.0, 12.0, 500, FG, Align::L);
-        appkit::segmented(s, 572.0, 12.0, 130.0, &["Outline", "Filled"], self.filled as usize, None);
-        self.kit.hits.add(H_SHAPE, 572.0, 12.0, 130.0, 28.0);
+        s.text("Size", SIDE + 294.0, 11.0, 34.0, 30.0, 12.0, 500, DIM, Align::L);
+        appkit::slider(s, SIDE + 328.0, 14.0, 110.0, (self.size - 1.0) / 59.0, hov == Some(H_SIZE));
+        self.kit.hits.add(H_SIZE, SIDE + 320.0, 11.0, 126.0, 30.0);
+        s.text(&format!("{} px", self.size), SIDE + 446.0, 11.0, 46.0, 30.0, 12.0, 500, FG, Align::L);
+        appkit::segmented(s, SIDE + 490.0, 12.0, 116.0, &["Outline", "Filled"], self.filled as usize, None);
+        self.kit.hits.add(H_SHAPE, SIDE + 490.0, 12.0, 116.0, 28.0);
 
         // tools and colours
-        s.rrect(0.0, TOP, SIDE, h - TOP, 0.0, SIDEBAR);
-        s.line(SIDE - 0.5, TOP, SIDE - 0.5, h, LINE, 1.0);
+        crate::ui::side(s, SIDE, h);
         for (i, (t, g, _)) in TOOLS.iter().enumerate() {
             let (x, y) = (12.0 + (i % 2) as f32 * 44.0, TOP + 10.0 + (i / 2) as f32 * 40.0);
             let id = H_TOOL + i as u32;

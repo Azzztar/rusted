@@ -2,7 +2,7 @@
 use crate::appkit::{self, App, Spec, BG};
 use crate::clip;
 use crate::ctx;
-use crate::gfx::{alpha, Align, Color, Surface, ACCENT, DIM, FG};
+use crate::gfx::{alpha, Align, Color, Surface, DIM, FG};
 use crate::icons::Kind;
 use crate::ui::{self, Input, Kit, T_BODY, T_SMALL};
 use std::collections::HashMap;
@@ -186,24 +186,24 @@ impl App for Events {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
         let nav: Vec<(&str, char)> = LOGS.iter().map(|l| (l.0, l.2)).collect();
-        self.kit.sidebar(s, Kind::Events, "Event Viewer", &nav, &[], self.log, h, H_NAV);
+        self.kit.sidebar(s, &nav, &[], self.log, h, H_NAV);
         let x = ui::SIDE_W + 24.0;
         let cw = w - x - 24.0;
         let sub = if self.loading { "Reading\u{2026}".to_string() } else { format!("{} newest events", self.list.len()) };
-        s.text(LOGS[self.log].0, x, 20.0, cw - 120.0, 32.0, 24.0, 700, FG, Align::L);
-        s.text(&sub, x, 50.0, cw - 120.0, 20.0, T_SMALL, 500, DIM, Align::L);
-        appkit::button(s, x + cw - 90.0, 26.0, 90.0, 32.0, "Refresh", self.kit.hover == Some(H_RELOAD), false, !self.loading);
-        self.kit.hits.add(H_RELOAD, x + cw - 90.0, 26.0, 90.0, 32.0);
+        ui::bar(s, ui::SIDE_W, w, LOGS[self.log].0, &sub);
+        appkit::button(s, w - 104.0, 11.0, 90.0, 30.0, "Refresh", self.kit.hover == Some(H_RELOAD), false, !self.loading);
+        self.kit.hits.add(H_RELOAD, w - 104.0, 11.0, 90.0, 30.0);
         let fw = (cw * 0.58).min(380.0);
         let hov = self.kit.hover.filter(|h| (H_LEVEL..H_LEVEL + 4).contains(h)).map(|h| (h - H_LEVEL) as usize);
-        appkit::segmented(s, x, 85.0, fw, &LEVELS, self.level, hov);
+        appkit::segmented(s, x, 59.0, fw, &LEVELS, self.level, hov);
         for i in 0..4 {
-            self.kit.hits.add(H_LEVEL + i, x + fw / 4.0 * i as f32, 85.0, fw / 4.0, 30.0);
+            self.kit.hits.add(H_LEVEL + i, x + fw / 4.0 * i as f32, 59.0, fw / 4.0, 30.0);
         }
-        let sw = (cw - fw - 12.0).min(260.0);
-        self.search.draw(s, x + cw - sw, 82.0, sw, 36.0, "Search", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, x + cw - sw, 82.0, sw, 36.0);
-        let ly = 130.0;
+        let sw = 220.0f32.min(cw * 0.4);
+        let sx = w - 114.0 - sw;
+        self.search.draw(s, sx, 12.0, sw, 28.0, "Search", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, sx, 12.0, sw, 28.0);
+        let ly = 98.0;
         let dh = if self.sel.is_some() { ((h - ly) * 0.42).max(170.0) } else { 0.0 };
         let lh = h - ly - dh - 12.0;
         self.kit.view_h = lh;
@@ -223,17 +223,19 @@ impl App for Events {
             }
             let e = &self.list[*i];
             let id = H_ROW + *i as u32;
+            let (mut ink, mut dim) = (FG, DIM);
             if self.sel == Some(*i) {
-                s.rrect(x, y + 1.0, cw, row - 2.0, 9.0, alpha(ACCENT, 0.28));
+                ink = ui::selected(s, x, y + 1.0, cw, row - 2.0);
+                dim = alpha(ink, 0.8);
             } else {
                 ui::hover_row(s, x, y + 1.0, cw, row - 2.0, self.kit.fade(id));
             }
             let (_, g, c) = look(e.level);
             s.glyph(g, x + 6.0, y, 28.0, row, 15.0, c);
             let first = e.text.lines().find(|l| !l.trim().is_empty()).unwrap_or("No description");
-            s.text(first, x + 42.0, y + 4.0, cw - 200.0, 20.0, T_BODY - 0.5, 500, FG, Align::L);
-            s.text(&format!("{}  \u{00B7}  {}", e.source, e.id), x + 42.0, y + 23.0, cw - 200.0, 17.0, 11.5, 400, DIM, Align::L);
-            s.text(&e.time, x + cw - 156.0, y, 144.0, row, 11.5, 400, DIM, Align::R);
+            s.text(first, x + 42.0, y + 4.0, cw - 200.0, 20.0, T_BODY, 500, ink, Align::L);
+            s.text(&format!("{}  \u{00B7}  {}", e.source, e.id), x + 42.0, y + 23.0, cw - 200.0, 17.0, 11.5, 400, dim, Align::L);
+            s.text(&e.time, x + cw - 156.0, y, 144.0, row, 11.5, 400, dim, Align::R);
             self.kit.hits.add(id, x, y.max(ly), cw, row.min(ly + lh - y));
         }
         let mut full = rows.len() as f32 * row;

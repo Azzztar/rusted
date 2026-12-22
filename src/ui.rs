@@ -1,11 +1,10 @@
 //! Shared look and motion for the Rusted apps: a sidebar whose selection glides between items,
 //! pages that fade and rise in, smooth scrolling, hover highlights that fade, cards, search fields,
 //! meters and small graphs. Everything is drawn with `Surface`, animated through the vsync tick.
-use crate::appkit::{self, Hits, LINE, SIDEBAR};
+use crate::appkit::{self, Hits, BAR, BG, LINE, SIDEBAR};
 use crate::cfg;
 use crate::ctx;
 use crate::gfx::{alpha, ease_out, Align, Color, Surface, ACCENT, DIM, FG, WM_MOUSELEAVE};
-use crate::icons::{self, Kind};
 use std::collections::HashMap;
 use std::time::Instant;
 use windows::Win32::Foundation::*;
@@ -13,14 +12,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TR
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 // type scale used by every Rusted app
-pub const T_LARGE: f32 = 28.0;
 pub const T_TITLE: f32 = 20.0;
-pub const T_BODY: f32 = 13.5;
+pub const T_BODY: f32 = 13.0;
 pub const T_SMALL: f32 = 12.0;
-pub const T_SECTION: f32 = 11.5;
 
-pub const SIDE_W: f32 = 232.0;
-pub const NAV_H: f32 = 34.0;
+pub const SIDE_W: f32 = 224.0;
+pub const NAV_H: f32 = 30.0;
 
 /// Approach `target` from `v` at a frame-rate independent rate; true while still moving
 pub fn approach(v: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
@@ -193,62 +190,58 @@ impl Kit {
         self.hits.at(x, y)
     }
 
-    /// Sidebar with the app icon, a title and navigation items; the selection glides between items.
+    /// Sidebar with plain navigation items, under the window buttons.
     /// `gaps` are indexes before which a small space is left. Hit ids are `base + index`.
-    pub fn sidebar(&mut self, s: &mut Surface, kind: Kind, title: &str, items: &[(&str, char)], gaps: &[usize], sel: usize, h: f32, base: u32) {
-        appkit::note_side(SIDE_W);
-        s.rrect(0.0, 0.0, SIDE_W, h, 0.0, SIDEBAR);
-        s.line(SIDE_W - 0.5, 0.0, SIDE_W - 0.5, h, LINE, 1.0);
-        icons::draw(s, kind, 18.0, 20.0, 34.0);
-        s.text(title, 60.0, 20.0, SIDE_W - 68.0, 34.0, 15.5, 700, FG, Align::L);
-        let mut y = 76.0;
+    pub fn sidebar(&mut self, s: &mut Surface, items: &[(&str, char)], gaps: &[usize], sel: usize, h: f32, base: u32) {
+        side(s, SIDE_W, h);
+        let list: Vec<(usize, &str, char, u32)> = items.iter().enumerate().map(|(i, x)| (i, x.0, x.1, 0)).collect();
+        self.nav(s, &list, gaps, sel, BAR + 4.0, h, base, false);
+    }
+
+    /// Navigation items; the selection glides between them. With `tiles` every item has a colored
+    /// icon and the selection is filled with the accent color, as in System Settings on a Mac.
+    #[allow(clippy::too_many_arguments)]
+    pub fn nav(&mut self, s: &mut Surface, items: &[(usize, &str, char, u32)], gaps: &[usize], sel: usize, top: f32, h: f32, base: u32, tiles: bool) {
+        let mut y = top;
         let mut ys = Vec::with_capacity(items.len());
-        for i in 0..items.len() {
-            if gaps.contains(&i) {
+        for (n, it) in items.iter().enumerate() {
+            if n > 0 && gaps.contains(&it.0) {
                 y += 12.0;
             }
             ys.push(y);
-            y += NAV_H + 2.0;
+            y += NAV_H + 1.0;
         }
-        let target = ys.get(sel).copied().unwrap_or(76.0);
-        if !self.sel_init {
-            self.sel_y = target;
-            self.sel_init = true;
-        }
-        if (self.sel_to - target).abs() > 0.1 {
-            self.sel_to = target;
-            ctx::animate();
-        }
-        // selection pill (behind the items), with a small accent bar on its left
-        s.rrect(10.0, self.sel_y, SIDE_W - 20.0, NAV_H, 9.0, alpha(FG, 0.12));
-        s.rrect(10.0, self.sel_y + 9.0, 3.0, NAV_H - 18.0, 1.5, ACCENT);
-        for (i, (name, g)) in items.iter().enumerate() {
-            let iy = ys[i];
-            let id = base + i as u32;
-            let f = self.fade(id);
-            if i != sel && f > 0.0 {
-                s.rrect(10.0, iy, SIDE_W - 20.0, NAV_H, 9.0, alpha(FG, 0.06 * f));
+        let at = items.iter().position(|i| i.0 == sel);
+        if let Some(target) = at.map(|n| ys[n]) {
+            if !self.sel_init {
+                self.sel_y = target;
+                self.sel_init = true;
             }
-            let on = i == sel;
-            s.glyph(*g, 22.0, iy, 24.0, NAV_H, 15.0, if on { ACCENT } else { DIM });
-            s.text(name, 54.0, iy, SIDE_W - 66.0, NAV_H, T_BODY, if on { 600 } else { 400 }, FG, Align::L);
-            self.hits.add(id, 10.0, iy, SIDE_W - 20.0, NAV_H);
+            if (self.sel_to - target).abs() > 0.1 {
+                self.sel_to = target;
+                ctx::animate();
+            }
+            s.rrect(10.0, self.sel_y, SIDE_W - 20.0, NAV_H, 8.0, if tiles { ACCENT } else { alpha(FG, 0.11) });
         }
-    }
-
-    /// Page heading; content drawn after it should use `rise()` for the entrance
-    pub fn heading(&self, s: &mut Surface, text: &str, sub: &str, x: f32, y: f32, w: f32) -> f32 {
-        let t = self.page_t();
-        s.opacity = t;
-        let dy = (1.0 - t) * 10.0;
-        s.text(text, x, y + dy, w, 40.0, T_LARGE, 700, FG, Align::L);
-        let mut h = 46.0;
-        if !sub.is_empty() {
-            let bh = s.text_block(sub, x, y + 44.0 + dy, w, T_BODY, 400, DIM, true);
-            h += bh + 6.0;
+        for (n, (i, name, g, c)) in items.iter().enumerate() {
+            let iy = ys[n];
+            let id = base + *i as u32;
+            let on = *i == sel;
+            let f = self.fade(id);
+            if !on && f > 0.0 {
+                s.rrect(10.0, iy, SIDE_W - 20.0, NAV_H, 8.0, alpha(FG, 0.05 * f));
+            }
+            if tiles {
+                tile(s, *g, *c, 18.0, iy + (NAV_H - 20.0) / 2.0, 20.0);
+            } else {
+                s.glyph(*g, 17.0, iy, 22.0, NAV_H, 14.5, ACCENT);
+            }
+            let ink = if on && tiles { crate::gfx::on_accent() } else { FG };
+            s.text(name, 46.0, iy, SIDE_W - 60.0, NAV_H, T_BODY, if on { 500 } else { 400 }, ink, Align::L);
+            if iy + NAV_H < h {
+                self.hits.add(id, 10.0, iy, SIDE_W - 20.0, NAV_H);
+            }
         }
-        s.opacity = 1.0;
-        h + 14.0
     }
 
     /// Vertical offset for content during the page entrance
@@ -277,15 +270,58 @@ impl Kit {
     }
 }
 
-/// Small uppercase-looking section label
-pub fn section(s: &mut Surface, text: &str, x: f32, y: f32, w: f32) {
-    s.text(&text.to_uppercase(), x + 4.0, y, w, 20.0, T_SECTION, 600, DIM, Align::L);
+/// Background of a sidebar over the full height of the window
+pub fn side(s: &mut Surface, w: f32, h: f32) {
+    s.rrect(0.0, 0.0, w, h, 0.0, SIDEBAR);
+    s.line(w - 0.5, 0.0, w - 0.5, h, LINE, 1.0);
 }
 
-/// Rounded card background
+/// Toolbar from `left` to `right` with a title, and a small second line when `sub` is not empty.
+/// Without a sidebar (`left` = 0) the title starts after the window buttons.
+pub fn bar(s: &mut Surface, left: f32, right: f32, title: &str, sub: &str) {
+    s.rrect(left, 0.0, right - left, BAR, 0.0, BG);
+    let x = if left < 1.0 { 90.0 } else { left + 24.0 };
+    let w = (right - x - 16.0).max(10.0);
+    if sub.is_empty() {
+        s.text(title, x, 0.0, w, BAR, 15.5, 700, FG, Align::L);
+    } else {
+        s.text(title, x, 8.0, w, 20.0, 14.5, 700, FG, Align::L);
+        s.text(sub, x, 27.0, w, 16.0, 11.5, 400, DIM, Align::L);
+    }
+}
+
+/// Thin line under the toolbar, only while content is scrolled under it
+pub fn bar_edge(s: &mut Surface, left: f32, right: f32, scroll: f32) {
+    let t = (scroll / 12.0).clamp(0.0, 1.0);
+    if t > 0.0 {
+        s.line(left, BAR - 0.5, right, BAR - 0.5, alpha(FG, 0.1 * t), 1.0);
+    }
+}
+
+/// Colored rounded icon, as in System Settings
+pub fn tile(s: &mut Surface, g: char, c: u32, x: f32, y: f32, size: f32) {
+    let c = crate::gfx::rgb(c);
+    let raw = s.raw;
+    s.raw = true;
+    s.grad(x, y, size, size, size * 0.26, (c.0 * 0.85 + 0.15, c.1 * 0.85 + 0.15, c.2 * 0.85 + 0.15, 1.0), (c.0 * 0.86, c.1 * 0.86, c.2 * 0.86, 1.0));
+    s.glyph(g, x, y, size, size, (size * 0.58).round(), WHITE);
+    s.raw = raw;
+}
+
+/// Section label above a group
+pub fn section(s: &mut Surface, text: &str, x: f32, y: f32, w: f32) {
+    s.text(text, x + 4.0, y, w, 20.0, T_BODY, 600, FG, Align::L);
+}
+
+/// Background of a group of rows
 pub fn card(s: &mut Surface, x: f32, y: f32, w: f32, h: f32) {
-    s.rrect(x, y, w, h, 12.0, alpha(FG, 0.045));
-    s.rrect_line(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 11.5, alpha(FG, 0.05), 1.0);
+    s.rrect(x, y, w, h, 11.0, alpha(FG, 0.05));
+}
+
+/// Selected row of a list and the ink for its text
+pub fn selected(s: &mut Surface, x: f32, y: f32, w: f32, h: f32) -> Color {
+    s.rrect(x, y, w, h, 7.0, ACCENT);
+    crate::gfx::on_accent()
 }
 
 /// Hover wash for a row inside a card
@@ -403,6 +439,7 @@ impl Input {
     }
 }
 
+#[allow(dead_code)]
 /// Pill-shaped tab bar; returns the x positions so the caller can add hit areas
 pub fn tabs(s: &mut Surface, kit: &Kit, labels: &[&str], sel: usize, x: f32, y: f32, base: u32) -> Vec<(f32, f32)> {
     let mut out = Vec::new();

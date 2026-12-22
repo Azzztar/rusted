@@ -3,7 +3,7 @@
 use crate::appkit::{self, App, Hits, Spec, BG, LINE, SIDEBAR};
 use crate::cfg;
 use crate::ctx;
-use crate::gfx::{self, alpha, rgb, Align, Surface, ACCENT, DIM, FG, WM_MOUSELEAVE};
+use crate::gfx::{self, alpha, rgb, Align, Surface, DIM, FG, WM_MOUSELEAVE};
 use crate::icons::{self, Kind};
 use crate::integrate;
 use crate::menu::{self, Entry};
@@ -15,20 +15,21 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const SIDE_W: f32 = 236.0;
 const PAD: f32 = 32.0;
 
-const PAGES: [(&str, char); 13] = [
-    ("General", '\u{E713}'),
-    ("Appearance", '\u{E790}'),
-    ("Menu Bar", '\u{E8A0}'),
-    ("Dock", '\u{E8FC}'),
-    ("Search", '\u{E721}'),
-    ("Desktop", '\u{E7F4}'),
-    ("Default Apps", '\u{E71D}'),
-    ("Files", '\u{E8B7}'),
-    ("Notes", '\u{E70F}'),
-    ("Photos", '\u{EB9F}'),
-    ("Calculator", '\u{E8EF}'),
-    ("Updates", '\u{E895}'),
-    ("About", '\u{E946}'),
+/// Name, sign, the two colors of its icon, and what the page is for
+const PAGES: [(&str, char, u32, u32, &str); 13] = [
+    ("General", '\u{E713}', 0x8e8e96, 0x5a5a62, "Startup, the Windows taskbar and shortcuts."),
+    ("Appearance", '\u{E790}', 0xc57bff, 0x7a35d9, "Colors, text and style across Rusted."),
+    ("Menu Bar", '\u{E8A0}', 0x4db5ff, 0x0a6cf0, "The bar at the top of the screen."),
+    ("Dock", '\u{E8FC}', 0xffa14a, 0xe8590c, "Size, style and contents of the Dock."),
+    ("Search", '\u{E721}', 0x4fd6b0, 0x0f8f6e, "How Search looks and where it opens."),
+    ("Desktop", '\u{E7F4}', 0x7f8cff, 0x3a45c9, "The background and icons of the desktop."),
+    ("Default Apps", '\u{E71D}', 0xff7aa2, 0xd02a63, "Windows apps that Rusted opens instead."),
+    ("Files", '\u{E8B7}', 0x5ac8fa, 0x0a6cff, "Options for the file manager."),
+    ("Notes", '\u{E70F}', 0xffd257, 0xe09a00, "Options for the text editor."),
+    ("Photos", '\u{EB9F}', 0xff8ad8, 0x8e5cff, "Options for the picture viewer."),
+    ("Calculator", '\u{E8EF}', 0x77777d, 0x3a3a3e, "Options for the calculator."),
+    ("Updates", '\u{E895}', 0x62dd84, 0x1f9a47, "New versions of Rusted."),
+    ("About", '\u{E946}', 0x6fb1d8, 0x2f6d97, "Version, files and help."),
 ];
 
 const ACCENTS: &[(u32, &str)] = &[
@@ -72,6 +73,8 @@ enum Ctl {
     Custom(u32),
     Seg(&'static str, &'static [(&'static str, &'static str)]),
     Slider(&'static str, f32, f32, f32, Unit),
+    /// choices shown as pictures
+    Pics(&'static str, &'static [(&'static str, &'static str)]),
     Swatch(&'static str, &'static [(u32, &'static str)]),
     Font(&'static str),
     Button(u32, &'static str),
@@ -134,7 +137,7 @@ fn page(i: usize) -> Vec<Row> {
         ],
         1 => vec![
             head("Theme"),
-            row("Color mode", "Applies to the menu bar, Dock, Search and every Rusted app.", Seg("theme", &[("dark", "Dark"), ("light", "Light"), ("midnight", "Midnight"), ("graphite", "Graphite"), ("system", "Auto")])),
+            row("Color mode", "Applies to the menu bar, Dock, Search and every Rusted app.", Pics("theme", &[("dark", "Dark"), ("light", "Light"), ("midnight", "Midnight"), ("graphite", "Graphite"), ("system", "Auto")])),
             row("Accent color", "Used for selections, buttons, sliders and highlights.", Swatch("accent", ACCENTS)),
             row("Switch color", "Color of switches that are turned on.", Swatch("toggle_color", ACCENTS)),
             head("Text"),
@@ -150,7 +153,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Show the menu bar", "", Toggle("bar_show")),
             row("Height", "", Slider("bar_height", 22.0, 44.0, 1.0, Unit::Px)),
             row("Background opacity", "", Slider("bar_opacity", 0.0, 1.0, 0.02, Unit::Pct)),
-            row("Background style", "", Seg("bar_style", &[("solid", "Solid"), ("accent", "Accent"), ("gradient", "Gradient")])),
+            row("Background style", "", Pics("bar_style", &[("solid", "Solid"), ("accent", "Accent"), ("gradient", "Gradient")])),
             row("Floating", "The menu bar floats with rounded corners and a small gap around it.", Toggle("bar_floating")),
             row("Logo", "Symbol that opens the system menu.", Seg("bar_logo", &[("rusted", "Rusted"), ("dot", "Dot"), ("accent", "Accent"), ("windows", "Windows")])),
             row("Icon of the active app", "Shown in place of the logo. The desktop keeps the logo.", Toggle("bar_app_icon")),
@@ -172,19 +175,8 @@ fn page(i: usize) -> Vec<Row> {
             row("Show seconds", "", Toggle("bar_seconds")),
         ],
         3 => vec![
-            head("Contents"),
-            row("Show the Dock", "", Toggle("dock_show")),
-            row("Start button", "Opens Search. The Windows tile looks like Start; the grid looks like Launchpad.", Seg("dock_start_look", &[("windows", "Windows"), ("grid", "Grid")])),
-            row("Show the Start button", "", Toggle("dock_launchpad")),
-            row("Task View button", "Shows all windows and desktops.", Toggle("dock_taskview")),
-            row("Show open apps that are not pinned", "", Toggle("dock_running")),
-            row("Show the Recycle Bin", "", Toggle("dock_trash")),
-            row("End Task in the right-click menu", "Ends every process of the app, even when it does not respond.", Toggle("dock_endtask")),
-            row("Open-app marker", "", Seg("dock_indicator", &[("dot", "Dot"), ("line", "Line"), ("corner", "Corner"), ("none", "None")])),
-            row("Pinned apps", "Copy the apps pinned to the Windows taskbar.", Button(B_COPY_TASKBAR, "Copy from the Taskbar")),
-            row("", "", Pins),
             head("Look"),
-            row("Style", "", Seg("dock_style", &[("glass", "Frosted"), ("solid", "Black"), ("light", "White"), ("clear", "Clear"), ("accent", "Accent")])),
+            row("Style", "", Pics("dock_style", &[("glass", "Frosted"), ("solid", "Black"), ("light", "White"), ("clear", "Clear"), ("accent", "Accent")])),
             row("Same shape for every icon", "Each app sits on an even rounded plate, like Rusted's own apps.", Toggle("dock_uniform")),
             row("Icon outline", "", Toggle("dock_outline")),
             row("Date on calendar icons", "", Toggle("dock_calendar")),
@@ -196,7 +188,18 @@ fn page(i: usize) -> Vec<Row> {
             row("Corner radius", "", Slider("dock_radius", 0.0, 40.0, 1.0, Unit::Px)),
             row("Gap from the screen edge", "", Slider("dock_margin", 0.0, 40.0, 1.0, Unit::Px)),
             row("Border", "", Toggle("dock_border")),
-            row("Position on screen", "", Seg("dock_position", &[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")])),
+            row("Position on screen", "", Pics("dock_position", &[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")])),
+            head("Contents"),
+            row("Show the Dock", "", Toggle("dock_show")),
+            row("Start button", "Opens Search. The Windows tile looks like Start; the grid looks like Launchpad.", Seg("dock_start_look", &[("windows", "Windows"), ("grid", "Grid")])),
+            row("Show the Start button", "", Toggle("dock_launchpad")),
+            row("Task View button", "Shows all windows and desktops.", Toggle("dock_taskview")),
+            row("Show open apps that are not pinned", "", Toggle("dock_running")),
+            row("Show the Recycle Bin", "", Toggle("dock_trash")),
+            row("End Task in the right-click menu", "Ends every process of the app, even when it does not respond.", Toggle("dock_endtask")),
+            row("Open-app marker", "", Seg("dock_indicator", &[("dot", "Dot"), ("line", "Line"), ("corner", "Corner"), ("none", "None")])),
+            row("Pinned apps", "Copy the apps pinned to the Windows taskbar.", Button(B_COPY_TASKBAR, "Copy from the Taskbar")),
+            row("", "", Pins),
             head("Hiding"),
             row("Automatically hide and show the Dock", "The Dock slides away and returns when the pointer reaches the screen edge.", Toggle("dock_autohide")),
             row("Hide while a window is maximized", "Maximized windows get the whole screen; point at the edge to bring the Dock back.", Toggle("dock_hide_max")),
@@ -222,7 +225,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Use the Rusted desktop", "Rusted draws the desktop and its right-click menu instead of Windows.", Toggle("desktop_replace")),
             row("Show icons on the desktop", "", Toggle("desktop_icons")),
             head("Desktop Background"),
-            row("Background", "Shown on the Rusted desktop.", Seg("desktop_source", &[("windows", "Windows"), ("image", "Picture"), ("color", "Color"), ("gradient", "Gradient")])),
+            row("Background", "Shown on the Rusted desktop.", Pics("desktop_source", &[("windows", "Windows"), ("image", "Picture"), ("color", "Color"), ("gradient", "Gradient")])),
             row("Picture", &picture_label(), Button(B_PICTURE, "Choose\u{2026}")),
             row("Fit", "How the picture fills the screen.", Seg("desktop_fit", &[("fill", "Fill"), ("fit", "Fit"), ("stretch", "Stretch"), ("center", "Center")])),
             row("Color", "Used for the Color background and around pictures that do not fill the screen.", Swatch("desktop_color", DESKTOP_COLORS)),
@@ -569,7 +572,7 @@ impl Settings {
             let n = id - H_OPT;
             let (r, o) = ((n / 100) as usize, (n % 100) as usize);
             match self.rows.get(r).map(|r| r.ctl.clone()) {
-                Some(Ctl::Seg(key, opts)) => set(key, opts[o].0),
+                Some(Ctl::Seg(key, opts) | Ctl::Pics(key, opts)) => set(key, opts[o].0),
                 Some(Ctl::Swatch(key, list)) => set(key, &format!("{:06x}", list[o].0)),
                 _ => {}
             }
@@ -632,7 +635,7 @@ impl App for Settings {
         icons::draw(s, Kind::Settings, 20.0, 18.0, 34.0);
         s.text("Rusted Settings", 62.0, 18.0, SIDE_W - 70.0, 34.0, 16.0, 700, FG, Align::L);
         let mut y = 72.0;
-        for (i, (name, g)) in PAGES.iter().enumerate() {
+        for (i, (name, g, c0, c1, _)) in PAGES.iter().enumerate() {
             if i == 7 || i == 11 {
                 y += 10.0;
             }
@@ -645,11 +648,10 @@ impl App for Settings {
                 }
                 let py = self.pill;
                 s.rrect(10.0, py, SIDE_W - 20.0, 34.0, 8.0, alpha(FG, 0.13));
-                s.rrect(10.0, py + 9.0, 3.0, 16.0, 1.5, ACCENT);
             } else if hv {
                 s.rrect(10.0, y, SIDE_W - 20.0, 34.0, 8.0, alpha(FG, 0.06));
             }
-            s.glyph(*g, 20.0, y, 24.0, 34.0, 15.0, if sel { ACCENT } else { DIM });
+            tile(s, *g, *c0, *c1, 18.0, y + 5.0, 24.0);
             s.text(name, 54.0, y, SIDE_W - 64.0, 34.0, 13.5, if sel { 600 } else { 400 }, FG, Align::L);
             self.hits.add(H_PAGE + i as u32, 10.0, y, SIDE_W - 20.0, 34.0);
             y += 36.0;
@@ -662,42 +664,72 @@ impl App for Settings {
         s.clip(SIDE_W, 0.0, w - SIDE_W, h);
         let e = 1.0 - (1.0 - self.fade).powi(3);
         s.opacity = 0.25 + 0.75 * e;
-        let mut y = 28.0 - self.scroll + (1.0 - e) * 14.0;
-        s.text(PAGES[self.page].0, x0, y, cw, 40.0, 26.0, 700, FG, Align::L);
-        y += 56.0;
-        let n = self.rows.len();
-        for r in 0..n {
+        let (name, g, c0, c1, about) = PAGES[self.page];
+        let mut y = 24.0 - self.scroll + (1.0 - e) * 14.0;
+        // soft light in the color of the page
+        s.raw = true;
+        let glow = alpha(rgb(c0), if cfg::light() { 0.20 } else { 0.13 });
+        s.grad(SIDE_W, -self.scroll, w - SIDE_W, 92.0, 0.0, glow, alpha(glow, 0.0));
+        s.raw = false;
+        tile(s, g, c0, c1, x0, y, 50.0);
+        s.text(name, x0 + 64.0, y - 1.0, cw - 64.0, 32.0, 25.0, 700, FG, Align::L);
+        s.text(about, x0 + 64.0, y + 29.0, cw - 64.0, 20.0, 13.0, 400, DIM, Align::L);
+        y += 72.0;
+        // the live desktop stays in view while the options scroll below it
+        let live = crate::preview::has(name);
+        let top = y;
+        let stay = h > 560.0;
+        if live {
+            y += crate::preview::HEIGHT + 22.0;
+        }
+        let boxes = self.arrange(s, x0, &mut y, cw);
+        for (r, bx, by, bw, rh) in boxes {
+            let (x0, y, cw) = (bx, by, bw);
+            if by > h || by + rh < 0.0 {
+                continue;
+            }
             let (title, desc, ctl) = {
                 let row = &self.rows[r];
                 (row.title.clone(), row.desc.clone(), row.ctl.clone())
             };
             match ctl {
                 Ctl::Heading => {
-                    y += if r == 0 { 0.0 } else { 18.0 };
-                    s.text(&title.to_uppercase(), x0 + 4.0, y, cw, 22.0, 11.5, 600, DIM, Align::L);
-                    y += 28.0;
+                    s.text(&title, x0 + 4.0, y, cw, 24.0, 13.5, 600, FG, Align::L);
                     continue;
                 }
                 Ctl::Pins => {
-                    y = self.render_pins(s, x0, y, cw);
+                    self.render_pins(s, x0, y, cw);
+                    continue;
+                }
+                Ctl::Pics(key, opts) => {
+                    s.text(&title, x0 + 18.0, y + 12.0, cw - 36.0, 22.0, 14.0, 500, FG, Align::L);
+                    if !desc.is_empty() {
+                        s.text_block(&desc, x0 + 18.0, y + 34.0, cw - 36.0, 12.5, 400, DIM, true);
+                    }
+                    let cur = cfg::s(key);
+                    let (pw, gap) = pic_size(cw, opts.len());
+                    let py = y + rh - PIC_H - 38.0;
+                    for (o, (val, label)) in opts.iter().enumerate() {
+                        let px = x0 + 18.0 + o as f32 * (pw + gap);
+                        let id = H_OPT + r as u32 * 100 + o as u32;
+                        let on = *val == cur;
+                        crate::preview::choice(s, key, val, px, py, pw, PIC_H);
+                        s.raw = true;
+                        if on {
+                            s.rrect_line(px - 3.0, py - 3.0, pw + 6.0, PIC_H + 6.0, 11.0, gfx::accent(), 2.5);
+                        } else if self.hover == Some(id) {
+                            s.rrect_line(px - 3.0, py - 3.0, pw + 6.0, PIC_H + 6.0, 11.0, gfx::themed(alpha(FG, 0.28)), 2.0);
+                        }
+                        s.raw = false;
+                        s.text(label, px, py + PIC_H + 6.0, pw, 20.0, 12.5, if on { 600 } else { 400 }, if on { FG } else { DIM }, Align::C);
+                        self.hits.add(id, px, py, pw, PIC_H + 26.0);
+                    }
                     continue;
                 }
                 _ => {}
             }
-            // control width decides how much room the text gets
-            let ctl_w = match &ctl {
-                Ctl::Toggle(_) | Ctl::Custom(_) => 44.0,
-                Ctl::Seg(_, o) => (o.len() as f32 * 84.0).min(cw * 0.55),
-                Ctl::Slider(..) => 300.0,
-                Ctl::Swatch(_, l) => l.len() as f32 * 30.0,
-                Ctl::Font(_) => 230.0,
-                Ctl::Button(_, label) => s.measure(label, 13.0, 500) + 36.0,
-                _ => 0.0,
-            };
-            let tw = (cw - ctl_w - 56.0).max(160.0);
-            let dh = if desc.is_empty() { 0.0 } else { s.text_block(&desc, 0.0, 0.0, tw, 12.5, 400, DIM, false) };
-            let rh = (if desc.is_empty() { 52.0 } else { 34.0 + dh + 14.0 }).max(52.0);
-            s.rrect(x0, y, cw, rh, 10.0, alpha(FG, 0.045));
+            let ctl_w = ctl_width(s, &ctl, cw);
+            let tw = text_width(cw, ctl_w);
             let ty = if desc.is_empty() { y } else { y + 12.0 };
             s.text(&title, x0 + 18.0, ty, tw, if desc.is_empty() { rh } else { 22.0 }, 14.0, 500, FG, Align::L);
             if !desc.is_empty() {
@@ -762,12 +794,25 @@ impl App for Settings {
                 }
                 _ => {}
             }
-            y += rh + 4.0;
         }
         self.content_h = y + self.scroll;
+        if live {
+            let ph = crate::preview::HEIGHT;
+            let py = if stay { top.max(14.0) } else { top };
+            if py > top {
+                s.rrect(SIDE_W, 0.0, w - SIDE_W, py + ph + 14.0, 0.0, BG);
+                s.line(SIDE_W, py + ph + 13.5, w, py + ph + 13.5, LINE, 1.0);
+            }
+            if py + ph > 0.0 {
+                // options behind the picture cannot be clicked
+                self.hits.add(0, SIDE_W, py - 14.0, w - SIDE_W, ph + 28.0);
+                let row = self.drag.map(|d| d.0).or(self.hover.filter(|i| (H_ROW..H_ROW + 1000).contains(i)).map(|i| (i - H_ROW) as usize));
+                let bump = cfg::b("dock_magnify") && matches!(row.and_then(|r| self.rows.get(r)).map(|r| &r.ctl), Some(Ctl::Slider("dock_mag_size", ..) | Ctl::Toggle("dock_magnify")));
+                crate::preview::draw(s, name, x0, py, cw, ph, bump);
+            }
+        }
         s.opacity = 1.0;
         s.unclip();
-        let _ = w;
     }
 
     fn handle(&mut self, hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
@@ -870,7 +915,116 @@ impl App for Settings {
     }
 }
 
+/// Rounded icon of a page
+fn tile(s: &mut Surface, g: char, c0: u32, c1: u32, x: f32, y: f32, size: f32) {
+    let raw = s.raw;
+    s.raw = true;
+    s.grad(x, y, size, size, size * 0.27, rgb(c0), rgb(c1));
+    s.rrect_line(x + 0.5, y + 0.5, size - 1.0, size - 1.0, size * 0.27, (1.0, 1.0, 1.0, 0.16), 1.0);
+    s.glyph(g, x, y, size, size, (size * 0.5).round(), rgb(0xffffff));
+    s.raw = raw;
+}
+
+const PIC_H: f32 = 68.0;
+
+/// Width of one picture and the space between two
+fn pic_size(cw: f32, n: usize) -> (f32, f32) {
+    let gap = 14.0;
+    (((cw - 36.0 - gap * (n as f32 - 1.0)) / n as f32).min(136.0), gap)
+}
+
+/// The control's width decides how much room the text gets
+fn ctl_width(s: &mut Surface, ctl: &Ctl, cw: f32) -> f32 {
+    match ctl {
+        Ctl::Toggle(_) | Ctl::Custom(_) => 44.0,
+        Ctl::Seg(_, o) => (o.len() as f32 * 84.0).min(cw * 0.55),
+        Ctl::Slider(..) => 300.0_f32.min(cw * 0.55),
+        Ctl::Swatch(_, l) => l.len() as f32 * 30.0,
+        Ctl::Font(_) => 230.0,
+        Ctl::Button(_, label) => s.measure(label, 13.0, 500) + 36.0,
+        _ => 0.0,
+    }
+}
+
+fn text_width(cw: f32, ctl_w: f32) -> f32 {
+    (cw - ctl_w - 56.0).max(130.0)
+}
+
 impl Settings {
+    /// Place the rows: every section is one card with thin lines between its rows; short switches
+    /// share a line when there is room. Draws the cards; returns (row, x, y, width, height).
+    fn arrange(&self, s: &mut Surface, x0: f32, y: &mut f32, cw: f32) -> Vec<(usize, f32, f32, f32, f32)> {
+        let mut out = Vec::new();
+        let mut card: Option<f32> = None;
+        let close = |s: &mut Surface, card: &mut Option<f32>, y: f32| {
+            if let Some(t) = card.take() {
+                s.rrect(x0, t, cw, y - t, 12.0, alpha(FG, 0.045));
+                s.rrect_line(x0 + 0.5, t + 0.5, cw - 1.0, y - t - 1.0, 12.0, alpha(FG, 0.06), 1.0);
+            }
+        };
+        let short = |r: usize| matches!(self.rows.get(r), Some(Row { desc, ctl: Ctl::Toggle(_), .. }) if desc.is_empty());
+        let mut lines: Vec<(f32, f32, f32, f32)> = Vec::new();
+        let mut r = 0;
+        while r < self.rows.len() {
+            let row = &self.rows[r];
+            match &row.ctl {
+                // the page title says it already
+                Ctl::Heading if r == 0 && row.title == PAGES[self.page].0 => {
+                    r += 1;
+                    continue;
+                }
+                Ctl::Heading => {
+                    close(s, &mut card, *y);
+                    *y += if r == 0 { 0.0 } else { 20.0 };
+                    out.push((r, x0, *y, cw, 24.0));
+                    *y += 32.0;
+                    r += 1;
+                    continue;
+                }
+                Ctl::Pins => {
+                    close(s, &mut card, *y);
+                    *y += 10.0;
+                    let h = crate::dock::load_pins().unwrap_or_default().len() as f32 * 44.0 + 64.0;
+                    out.push((r, x0, *y, cw, h));
+                    *y += h;
+                    r += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            if card.is_none() {
+                card = Some(*y);
+            } else {
+                lines.push((x0 + 18.0, *y, x0 + cw - 18.0, *y));
+            }
+            if cw >= 560.0 && short(r) && short(r + 1) {
+                let half = cw / 2.0;
+                out.push((r, x0, *y, half, 48.0));
+                out.push((r + 1, x0 + half, *y, half, 48.0));
+                lines.push((x0 + half, *y + 12.0, x0 + half, *y + 36.0));
+                *y += 48.0;
+                r += 2;
+                continue;
+            }
+            let h = if let Ctl::Pics(..) = row.ctl {
+                let dh = if row.desc.is_empty() { 0.0 } else { s.text_block(&row.desc, 0.0, 0.0, cw - 36.0, 12.5, 400, DIM, false) + 4.0 };
+                42.0 + dh + PIC_H + 38.0
+            } else {
+                let c = ctl_width(s, &row.ctl, cw);
+                let dh = if row.desc.is_empty() { 0.0 } else { s.text_block(&row.desc, 0.0, 0.0, text_width(cw, c), 12.5, 400, DIM, false) };
+                if row.desc.is_empty() { 50.0 } else { (34.0 + dh + 13.0).max(52.0) }
+            };
+            out.push((r, x0, *y, cw, h));
+            *y += h;
+            r += 1;
+        }
+        close(s, &mut card, *y);
+        for (a, b, c, d) in lines {
+            s.line(a, b, c, d, LINE, 1.0);
+        }
+        out
+    }
+
     /// Dock contents: pinned apps with move and remove buttons
     fn render_pins(&mut self, s: &mut Surface, x0: f32, mut y: f32, cw: f32) -> f32 {
         let pins = crate::dock::load_pins().unwrap_or_default();

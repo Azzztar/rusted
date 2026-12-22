@@ -2,8 +2,8 @@
 //! Changes go through the Windows `sc` command with administrator rights (Windows asks each time).
 use crate::appkit::{self, App, Spec, BG, LINE};
 use crate::ctx;
-use crate::gfx::{alpha, Align, Color, Surface, ACCENT, DIM, FG};
-use crate::icons::{self, Kind};
+use crate::gfx::{alpha, Align, Color, Surface, DIM, FG};
+use crate::icons::Kind;
 use crate::menu::{self, Entry};
 use crate::ui::{self, Input, Kit, T_BODY, T_SMALL};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
@@ -218,32 +218,31 @@ impl App for Services {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let pad = 26.0;
+        let pad = 20.0;
         let dw = 300.0f32.min(w * 0.36);
         let lw = w - pad * 3.0 - dw;
-        icons::draw(s, Kind::Services, pad, 20.0, 44.0);
-        s.text("Services", pad + 58.0, 18.0, 400.0, 30.0, 24.0, 700, FG, Align::L);
         let run = self.list.iter().filter(|s| s.state == 4).count();
-        s.text(&if self.list.is_empty() { "Reading\u{2026}".into() } else { format!("{} services  \u{00B7}  {run} running", self.list.len()) }, pad + 58.0, 46.0, 400.0, 20.0, T_SMALL, 500, DIM, Align::L);
-        appkit::button(s, w - pad - 100.0, 26.0, 100.0, 32.0, if self.busy { "Working\u{2026}" } else { "Refresh" }, self.kit.hover == Some(H_RELOAD), false, !self.busy);
-        self.kit.hits.add(H_RELOAD, w - pad - 100.0, 26.0, 100.0, 32.0);
-        let ty = 82.0;
+        ui::bar(s, 0.0, w, "Services", &if self.list.is_empty() { "Reading\u{2026}".into() } else { format!("{} services  \u{00B7}  {run} running", self.list.len()) });
+        appkit::button(s, w - 114.0, 11.0, 100.0, 30.0, if self.busy { "Working\u{2026}" } else { "Refresh" }, self.kit.hover == Some(H_RELOAD), false, !self.busy);
+        self.kit.hits.add(H_RELOAD, w - 114.0, 11.0, 100.0, 30.0);
+        let ty = 58.0;
         let fw = 250.0;
         let hov = self.kit.hover.filter(|h| (H_FILTER..H_FILTER + 3).contains(h)).map(|h| (h - H_FILTER) as usize);
         appkit::segmented(s, pad, ty + 3.0, fw, &["All", "Running", "Stopped"], self.filter, hov);
         for i in 0..3 {
             self.kit.hits.add(H_FILTER + i, pad + fw / 3.0 * i as f32, ty + 3.0, fw / 3.0, 30.0);
         }
-        let sw = (lw - fw - 12.0).min(260.0);
-        self.search.draw(s, pad + lw - sw, ty, sw, 36.0, "Search", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, pad + lw - sw, ty, sw, 36.0);
-        let ly = 130.0;
+        let sw = 220.0f32.min(w * 0.3);
+        let sx = w - 124.0 - sw;
+        self.search.draw(s, sx, 12.0, sw, 28.0, "Search", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, sx, 12.0, sw, 28.0);
+        let ly = 100.0;
         let lh = h - ly - 16.0;
         self.kit.view_h = lh;
         let rows = self.rows();
         s.clip(pad, ly, lw, lh);
         self.kit.content_begin(s);
-        let row = 46.0;
+        let row = 42.0;
         for (n, i) in rows.iter().enumerate() {
             let y = ly - self.kit.scroll + n as f32 * row;
             if y + row < ly || y > ly + lh {
@@ -251,17 +250,19 @@ impl App for Services {
             }
             let v = &self.list[*i];
             let id = H_ROW + *i as u32;
+            let (mut ink, mut dim) = (FG, DIM);
             if self.sel.as_ref() == Some(&v.name) {
-                s.rrect(pad, y + 1.0, lw, row - 2.0, 9.0, alpha(ACCENT, 0.28));
+                ink = ui::selected(s, pad, y + 1.0, lw, row - 2.0);
+                dim = alpha(ink, 0.8);
             } else {
                 ui::hover_row(s, pad, y + 1.0, lw, row - 2.0, self.kit.fade(id));
             }
             let (st, sc) = v.status();
             s.circle(pad + 16.0, y + row / 2.0, 4.0, sc);
-            s.text(&v.title, pad + 32.0, y + 4.0, lw - 190.0, 20.0, T_BODY, 500, FG, Align::L);
-            s.text(&v.name, pad + 32.0, y + 23.0, lw - 190.0, 17.0, 11.5, 400, DIM, Align::L);
-            s.text(st, pad + lw - 150.0, y + 4.0, 138.0, 20.0, T_SMALL, 500, FG, Align::R);
-            s.text(v.start_text(), pad + lw - 150.0, y + 23.0, 138.0, 17.0, 11.5, 400, DIM, Align::R);
+            s.text(&v.title, pad + 32.0, y + 3.0, lw - 190.0, 20.0, T_BODY, 500, ink, Align::L);
+            s.text(&v.name, pad + 32.0, y + 21.0, lw - 190.0, 17.0, 11.5, 400, dim, Align::L);
+            s.text(st, pad + lw - 150.0, y + 3.0, 138.0, 20.0, T_SMALL, 500, ink, Align::R);
+            s.text(v.start_text(), pad + lw - 150.0, y + 21.0, 138.0, 17.0, 11.5, 400, dim, Align::R);
             self.kit.hits.add(id, pad, y.max(ly), lw, row);
         }
         self.kit.content_end(s);

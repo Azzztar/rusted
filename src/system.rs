@@ -30,6 +30,23 @@ const H_NAV: u32 = 10;
 const H_ROW: u32 = 1000;
 const H_OPT: u32 = 100_000;
 const H_SEARCH: u32 = 50;
+const H_FIND: u32 = 51;
+const H_BACK: u32 = 52;
+const H_FWD: u32 = 53;
+
+/// Other words that find a page in the sidebar search
+const WORDS: [&str; 10] = [
+    "about processor memory version name notifications device manager task manager control panel",
+    "volume mute speaker output brightness resolution scale night light bluetooth",
+    "battery sleep performance efficiency screen",
+    "disk drive space cleanup free",
+    "wi-fi wifi internet vpn proxy airplane ethernet adapter",
+    "dark light colors transparency background wallpaper themes fonts lock screen",
+    "uninstall startup default programs installed",
+    "user profile sign-in password pin picture",
+    "clock date zone region keyboard typing",
+    "advertising permissions security update defender camera microphone extensions",
+];
 
 // actions
 const A_NATIVE: u32 = 1;
@@ -101,6 +118,11 @@ struct System {
     apps: Vec<InstalledApp>,
     apps_loaded: bool,
     search: Input,
+    /// sidebar search
+    find: Input,
+    /// visited pages and the place in them
+    trail: Vec<usize>,
+    at: usize,
     sliders: Vec<(usize, f32, f32, u32)>,
     drag: Option<u32>,
     volume: f32,
@@ -492,6 +514,31 @@ impl System {
         if p == self.page {
             return;
         }
+        self.trail.truncate(self.at + 1);
+        self.trail.push(p);
+        self.at += 1;
+        self.show(p);
+    }
+
+    /// Back or forward through the visited pages
+    fn step(&mut self, fwd: bool) {
+        if fwd && self.at + 1 < self.trail.len() {
+            self.at += 1;
+        } else if !fwd && self.at > 0 {
+            self.at -= 1;
+        } else {
+            return;
+        }
+        self.show(self.trail[self.at]);
+    }
+
+    /// Pages that match the sidebar search
+    fn found(&self) -> Vec<usize> {
+        let q = self.find.text.trim().to_lowercase();
+        (0..PAGES.len()).filter(|i| q.is_empty() && *i != 7 || !q.is_empty() && (PAGES[*i].0.to_lowercase().contains(&q) || WORDS[*i].contains(&q))).collect()
+    }
+
+    fn show(&mut self, p: usize) {
         self.page = p;
         self.search.text.clear();
         self.search.focused = false;
@@ -599,20 +646,57 @@ impl System {
     }
 
     fn draw_hero(&self, s: &mut Surface, x: f32, y: f32, w: f32, title: &str, sub: &str, glyph: char, color: u32) -> f32 {
-        let h = 108.0;
-        let c = rgb(color);
-        s.raw = true;
-        s.grad(x, y, w, h, 16.0, (c.0 * 0.55, c.1 * 0.55, c.2 * 0.55, 1.0), (c.0 * 0.22, c.1 * 0.22, c.2 * 0.22, 1.0));
-        s.clip(x, y, w, h);
-        s.circle(x + w - 70.0, y + 20.0, 90.0, (1.0, 1.0, 1.0, 0.05));
-        s.circle(x + w - 20.0, y + h, 60.0, (1.0, 1.0, 1.0, 0.04));
-        s.unclip();
-        s.rrect(x + 22.0, y + 24.0, 60.0, 60.0, 16.0, (1.0, 1.0, 1.0, 0.16));
-        s.glyph(glyph, x + 22.0, y + 24.0, 60.0, 60.0, 28.0, rgb(0xffffff));
-        s.text(title, x + 100.0, y + 26.0, w - 130.0, 32.0, ui::T_TITLE + 2.0, 700, rgb(0xffffff), Align::L);
-        s.text(sub, x + 100.0, y + 58.0, w - 130.0, 22.0, T_SMALL + 0.5, 400, (1.0, 1.0, 1.0, 0.78), Align::L);
-        s.raw = false;
-        h + 18.0
+        let h = 142.0;
+        ui::card(s, x, y, w, h);
+        ui::tile(s, glyph, color, x + (w - 54.0) / 2.0, y + 18.0, 54.0);
+        s.text(title, x + 16.0, y + 80.0, w - 32.0, 26.0, 18.0, 700, FG, Align::C);
+        s.text(sub, x + 16.0, y + 106.0, w - 32.0, 20.0, T_SMALL, 400, DIM, Align::C);
+        h + 16.0
+    }
+
+    /// Height of a row inside a group; None for items outside groups
+    fn row_h(&self, i: usize) -> Option<f32> {
+        Some(match self.items.get(i)? {
+            Item::Info(..) => 38.0,
+            Item::Toggle(_, d, _) | Item::Link(_, d, ..) => if d.is_empty() { 40.0 } else { 52.0 },
+            Item::Slider(..) | Item::Seg(..) => 46.0,
+            Item::Meter(_, sub, ..) => if sub.is_empty() { 54.0 } else { 72.0 },
+            Item::App(_) => 48.0,
+            _ => return None,
+        })
+    }
+
+    fn side(&mut self, s: &mut Surface, h: f32) {
+        ui::side(s, SIDE_W, h);
+        let top = appkit::BAR;
+        self.find.draw(s, 10.0, top, SIDE_W - 20.0, 28.0, "Search", self.kit.fade(H_FIND));
+        self.kit.hits.add(H_FIND, 10.0, top, SIDE_W - 20.0, 28.0);
+        let mut y = top + 38.0;
+        if self.find.text.trim().is_empty() {
+            // account
+            let id = H_NAV + 7;
+            let on = self.page == 7;
+            if on {
+                s.rrect(10.0, y, SIDE_W - 20.0, 50.0, 9.0, ACCENT);
+            } else {
+                ui::hover_row(s, 10.0, y, SIDE_W - 20.0, 50.0, self.kit.fade(id));
+            }
+            let ink = if on { gfx::on_accent() } else { FG };
+            let user = std::env::var("USERNAME").unwrap_or_default();
+            s.raw = true;
+            s.grad(17.0, y + 7.0, 36.0, 36.0, 18.0, rgb(0xa5abb8), rgb(0x868b97));
+            s.text(&user.chars().next().unwrap_or('?').to_uppercase().to_string(), 17.0, y + 7.0, 36.0, 36.0, 17.0, 600, ui::WHITE, Align::C);
+            s.raw = false;
+            s.text(&user, 62.0, y + 7.0, SIDE_W - 78.0, 20.0, T_BODY, 600, ink, Align::L);
+            s.text("Windows Account", 62.0, y + 25.0, SIDE_W - 78.0, 16.0, 11.0, 400, if on { alpha(ink, 0.85) } else { DIM }, Align::L);
+            self.kit.hits.add(id, 10.0, y, SIDE_W - 20.0, 50.0);
+            y += 62.0;
+        }
+        let nav: Vec<(usize, &str, char, u32)> = self.found().into_iter().map(|i| (i, PAGES[i].0, PAGES[i].1, PAGES[i].2)).collect();
+        if nav.is_empty() {
+            s.text("No results", 10.0, y + 10.0, SIDE_W - 20.0, 24.0, T_BODY, 400, DIM, Align::C);
+        }
+        self.kit.nav(s, &nav, &[4, 6, 8], self.page, y, h, H_NAV, true);
     }
 }
 
@@ -621,178 +705,174 @@ impl App for System {
         self.kit.hits.clear();
         self.sliders.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let nav: Vec<(&str, char)> = PAGES.iter().map(|p| (p.0, p.1)).collect();
-        self.kit.sidebar(s, Kind::System, "System Settings", &nav, &[4, 6, 9], self.page, h, H_NAV);
-        // colored page dots on the sidebar icons
-        let x0 = SIDE_W + 36.0;
-        let cw = (w - x0 - 36.0).min(780.0);
-        let x0 = x0 + ((w - SIDE_W - 72.0) - cw).max(0.0) / 2.0;
+        self.side(s, h);
+        let top = appkit::BAR;
+        let room = w - SIDE_W - 48.0;
+        let cw = room.min(720.0);
+        let x0 = SIDE_W + 24.0 + (room - cw) / 2.0;
         self.kit.view_h = h;
-        let mut y = 26.0 - self.kit.scroll;
-        let hh = self.kit.heading(s, PAGES[self.page].0, "", x0, y, cw);
-        y += hh;
-        if self.page == 6 {
-            let id = H_SEARCH;
-            self.search.draw(s, x0, y, cw, 36.0, "Search installed apps", self.kit.fade(id));
-            self.kit.hits.add(id, x0, y, cw, 36.0);
-            y += 50.0;
-        }
-        y += self.kit.rise();
-        s.clip(SIDE_W, 0.0, w - SIDE_W, h);
+        let mut y = top + 8.0 - self.kit.scroll + self.kit.rise();
+        s.clip(SIDE_W, top, w - SIDE_W, h - top);
+        self.kit.hits.floor = top;
         self.kit.content_begin(s);
         let n = self.items.len();
+        let mut inside = false;
         for r in 0..n {
-            if y > h + 40.0 {
-                // still count the height of the rest for scrolling
-                y += match &self.items[r] {
-                    Item::Head(_) => 40.0,
-                    Item::App(_) => 58.0,
-                    _ => 60.0,
-                };
+            let rh = self.row_h(r);
+            let first = rh.is_some() && !inside;
+            if first {
+                // one background for the whole group
+                let total: f32 = (r..n).map_while(|i| self.row_h(i)).sum();
+                ui::card(s, x0, y, cw, total);
+            } else if rh.is_none() && inside {
+                y += 10.0;
+            }
+            inside = rh.is_some();
+            let rh = rh.unwrap_or(0.0);
+            if rh > 0.0 && (y > h || y + rh < top) {
+                y += rh;
                 continue;
             }
             let item = self.items[r].clone();
             let id = H_ROW + r as u32;
             let f = self.kit.fade(id);
+            let (tx, tr) = (x0 + 14.0, x0 + cw - 14.0);
+            if inside && !first {
+                let lx = if matches!(item, Item::App(_)) { x0 + 52.0 } else { tx };
+                s.line(lx, y, tr, y, alpha(FG, 0.07), 1.0);
+            }
+            // title, with a second line when there is a description
+            let two = |s: &mut Surface, t: &str, d: &str, tw: f32| {
+                if d.is_empty() {
+                    s.text(t, tx, y, tw, rh, T_BODY, 400, FG, Align::L);
+                } else {
+                    s.text(t, tx, y + 8.0, tw, 19.0, T_BODY, 400, FG, Align::L);
+                    s.text(d, tx, y + 27.0, tw, 17.0, 11.5, 400, DIM, Align::L);
+                }
+            };
             match item {
                 Item::Head(t) => {
-                    y += if r == 0 { 0.0 } else { 14.0 };
+                    y += if r == 0 { 0.0 } else { 8.0 };
                     ui::section(s, &t, x0, y, cw);
                     y += 26.0;
                 }
-                Item::Hero { title, sub, glyph, color } => {
-                    y += self.draw_hero(s, x0, y, cw, &title, &sub, glyph, color);
-                }
+                Item::Hero { title, sub, glyph, color } => y += self.draw_hero(s, x0, y, cw, &title, &sub, glyph, color),
                 Item::Note(t) => {
-                    let bh = s.text_block(&t, x0 + 4.0, y, cw - 8.0, T_SMALL, 400, DIM, true);
+                    let bh = s.text_block(&t, x0 + 4.0, y, cw - 8.0, 11.5, 400, DIM, true);
                     y += bh + 12.0;
                 }
                 Item::Info(a, b) => {
-                    let rh = 48.0;
-                    ui::card(s, x0, y, cw, rh);
-                    s.text(&a, x0 + 18.0, y, cw * 0.4, rh, T_BODY, 500, FG, Align::L);
-                    s.text(&b, x0 + cw * 0.35, y, cw * 0.65 - 18.0, rh, T_BODY, 400, DIM, Align::R);
-                    y += rh + 4.0;
+                    s.text(&a, tx, y, cw * 0.4, rh, T_BODY, 400, FG, Align::L);
+                    s.text(&b, x0 + cw * 0.35, y, cw * 0.65 - 14.0, rh, T_BODY, 400, DIM, Align::R);
                 }
                 Item::Toggle(t, d, tid) => {
-                    let rh = if d.is_empty() { 52.0 } else { 64.0 };
-                    ui::card(s, x0, y, cw, rh);
-                    ui::hover_row(s, x0, y, cw, rh, f);
-                    if d.is_empty() {
-                        s.text(&t, x0 + 18.0, y, cw - 100.0, rh, T_BODY, 500, FG, Align::L);
-                    } else {
-                        s.text(&t, x0 + 18.0, y + 12.0, cw - 100.0, 20.0, T_BODY, 500, FG, Align::L);
-                        s.text(&d, x0 + 18.0, y + 34.0, cw - 100.0, 18.0, T_SMALL, 400, DIM, Align::L);
-                    }
-                    appkit::toggle(s, x0 + cw - 58.0, y + rh / 2.0 - 12.0, if toggle_state(tid) { 1.0 } else { 0.0 }, true);
+                    two(s, &t, &d, cw - 90.0);
+                    appkit::toggle(s, tr - 40.0, y + rh / 2.0 - 12.0, if toggle_state(tid) { 1.0 } else { 0.0 }, true);
                     self.kit.hits.add(id, x0, y, cw, rh);
-                    y += rh + 4.0;
                 }
                 Item::Slider(t, sid, val, label) => {
-                    let rh = 60.0;
-                    ui::card(s, x0, y, cw, rh);
-                    s.glyph(if sid == S_VOLUME { '\u{E767}' } else { '\u{E706}' }, x0 + 14.0, y, 28.0, rh, 15.0, DIM);
-                    s.text(&t, x0 + 46.0, y, 140.0, rh, T_BODY, 500, FG, Align::L);
-                    let sx = x0 + 190.0;
-                    let sw = cw - 190.0 - 80.0;
+                    s.text(&t, tx, y, 140.0, rh, T_BODY, 400, FG, Align::L);
+                    let sw = (cw * 0.42).min(280.0);
+                    let sx = tr - 48.0 - sw;
+                    s.glyph(if sid == S_VOLUME { '\u{E767}' } else { '\u{E706}' }, sx - 32.0, y, 24.0, rh, 13.0, DIM);
                     appkit::slider(s, sx, y + rh / 2.0 - 12.0, sw, val, f > 0.5 || self.drag == Some(sid));
-                    s.text(&label, x0 + cw - 74.0, y, 56.0, rh, T_BODY, 600, FG, Align::R);
+                    s.text(&label, tr - 44.0, y, 44.0, rh, T_BODY, 400, DIM, Align::R);
                     self.sliders.push((r, sx, sw, sid));
-                    self.kit.hits.add(id, sx - 12.0, y + 10.0, sw + 24.0, rh - 20.0);
-                    y += rh + 4.0;
+                    self.kit.hits.add(id, sx - 12.0, y + 6.0, sw + 24.0, rh - 12.0);
                 }
                 Item::Seg(t, _, opts, sel) => {
-                    let rh = 60.0;
-                    ui::card(s, x0, y, cw, rh);
-                    s.text(&t, x0 + 18.0, y, 160.0, rh, T_BODY, 500, FG, Align::L);
-                    let sw = (cw - 200.0).min(480.0);
-                    let sx = x0 + cw - 18.0 - sw;
-                    let hover = self.kit.hover.filter(|h| *h >= H_OPT + r as u32 * 10 && *h < H_OPT + r as u32 * 10 + 10).map(|h| (h - H_OPT - r as u32 * 10) as usize);
+                    s.text(&t, tx, y, 160.0, rh, T_BODY, 400, FG, Align::L);
+                    let sw = (cw - 160.0).min(400.0);
+                    let sx = tr - sw;
+                    let base = H_OPT + r as u32 * 10;
+                    let hover = self.kit.hover.filter(|h| (base..base + 10).contains(h)).map(|h| (h - base) as usize);
                     appkit::segmented(s, sx, y + rh / 2.0 - 14.0, sw, &opts, sel, hover);
                     let ow = sw / opts.len() as f32;
                     for o in 0..opts.len() {
-                        self.kit.hits.add(H_OPT + r as u32 * 10 + o as u32, sx + ow * o as f32, y + rh / 2.0 - 14.0, ow, 28.0);
+                        self.kit.hits.add(base + o as u32, sx + ow * o as f32, y + rh / 2.0 - 14.0, ow, 28.0);
                     }
-                    y += rh + 4.0;
                 }
                 Item::Link(t, d, _, b, _) => {
-                    let rh = if d.is_empty() { 52.0 } else { 64.0 };
-                    ui::card(s, x0, y, cw, rh);
-                    ui::hover_row(s, x0, y, cw, rh, f);
-                    let bw = s.measure(b, 13.0, 500) + 32.0;
-                    if d.is_empty() {
-                        s.text(&t, x0 + 18.0, y, cw - bw - 50.0, rh, T_BODY, 500, FG, Align::L);
-                    } else {
-                        s.text(&t, x0 + 18.0, y + 12.0, cw - bw - 50.0, 20.0, T_BODY, 500, FG, Align::L);
-                        s.text(&d, x0 + 18.0, y + 34.0, cw - bw - 50.0, 18.0, T_SMALL, 400, DIM, Align::L);
-                    }
                     let native = b == "Windows Settings";
+                    let bw = if native { 40.0 } else { s.measure(b, 13.0, 500) + 28.0 };
                     if native {
-                        s.text(b, x0 + cw - bw - 34.0, y, bw, rh, T_SMALL, 500, DIM, Align::R);
-                        s.glyph('\u{E8A7}', x0 + cw - 36.0, y, 24.0, rh, 11.0, DIM);
+                        ui::hover_row(s, x0, y, cw, rh, f);
+                    }
+                    two(s, &t, &d, cw - bw - 44.0);
+                    if native {
+                        s.glyph('\u{E8A7}', tr - 20.0, y, 20.0, rh, 11.0, DIM);
                     } else {
-                        appkit::button(s, x0 + cw - bw - 18.0, y + rh / 2.0 - 15.0, bw, 30.0, b, f > 0.5, false, true);
+                        appkit::button(s, tr - bw, y + rh / 2.0 - 13.0, bw, 26.0, b, f > 0.5, false, true);
                     }
                     self.kit.hits.add(id, x0, y, cw, rh);
-                    y += rh + 4.0;
                 }
-                Item::Meter(t, sub, val, c, _, _) => {
-                    let rh = if sub.is_empty() { 58.0 } else { 78.0 };
-                    ui::card(s, x0, y, cw, rh);
-                    ui::hover_row(s, x0, y, cw, rh, f);
-                    s.text(&t, x0 + 18.0, y + 12.0, cw - 120.0, 20.0, T_BODY, 600, FG, Align::L);
-                    s.text(&format!("{:.0}%", val * 100.0), x0 + cw - 118.0, y + 12.0, 100.0, 20.0, T_BODY, 600, FG, Align::R);
-                    ui::meter(s, x0 + 18.0, y + 40.0, cw - 36.0, 8.0, val, c);
-                    if !sub.is_empty() {
-                        s.text(&sub, x0 + 18.0, y + 52.0, cw - 36.0, 18.0, T_SMALL, 400, DIM, Align::L);
-                    }
-                    if !self.row_target(r).is_empty() {
+                Item::Meter(t, sub, val, c, _, target) => {
+                    if !target.is_empty() {
+                        ui::hover_row(s, x0, y, cw, rh, f);
                         self.kit.hits.add(id, x0, y, cw, rh);
                     }
-                    y += rh + 4.0;
+                    s.text(&t, tx, y + 10.0, cw - 120.0, 19.0, T_BODY, 400, FG, Align::L);
+                    s.text(&format!("{:.0}%", val * 100.0), tr - 100.0, y + 10.0, 100.0, 19.0, T_BODY, 400, DIM, Align::R);
+                    ui::meter(s, tx, y + 34.0, cw - 28.0, 8.0, val, c);
+                    if !sub.is_empty() {
+                        s.text(&sub, tx, y + 47.0, cw - 28.0, 17.0, 11.5, 400, DIM, Align::L);
+                    }
                 }
                 Item::App(i) => {
                     let a = &self.apps[i];
-                    let rh = 54.0;
-                    ui::hover_row(s, x0, y, cw, rh, f.max(0.0));
-                    let isz = 30.0;
-                    let src = if !a.icon.is_empty() && a.icon.to_lowercase().ends_with(".exe") || a.icon.to_lowercase().ends_with(".ico") { a.icon.clone() } else { String::new() };
-                    if src.is_empty() {
-                        gfx::placeholder(s, &a.name, x0 + 12.0, y + (rh - isz) / 2.0, isz);
-                    } else {
-                        let key = format!("ia|{src}");
-                        match ctx::icon(&key, &src, 64) {
-                            Some(px) => s.image(&key, &px, x0 + 12.0, y + (rh - isz) / 2.0, isz, isz),
-                            None => gfx::placeholder(s, &a.name, x0 + 12.0, y + (rh - isz) / 2.0, isz),
-                        }
+                    ui::hover_row(s, x0, y, cw, rh, f);
+                    let (isz, iy) = (28.0, y + (rh - 28.0) / 2.0);
+                    let l = a.icon.to_lowercase();
+                    let px = if l.ends_with(".exe") || l.ends_with(".ico") { ctx::icon(&format!("ia|{}", a.icon), &a.icon, 64) } else { None };
+                    match px {
+                        Some(px) => s.image(&format!("ia|{}", a.icon), &px, tx, iy, isz, isz),
+                        None => gfx::placeholder(s, &a.name, tx, iy, isz),
                     }
-                    s.text(&a.name, x0 + 56.0, y + 8.0, cw - 300.0, 20.0, T_BODY, 500, FG, Align::L);
+                    s.text(&a.name, x0 + 52.0, y + 6.0, cw - 270.0, 19.0, T_BODY, 400, FG, Align::L);
                     let meta = [a.publisher.as_str(), a.version.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("  \u{00B7}  ");
-                    s.text(&meta, x0 + 56.0, y + 28.0, cw - 300.0, 18.0, T_SMALL, 400, DIM, Align::L);
+                    s.text(&meta, x0 + 52.0, y + 25.0, cw - 270.0, 17.0, 11.5, 400, DIM, Align::L);
                     if a.size > 0 {
-                        s.text(&ui::bytes(a.size), x0 + cw - 230.0, y, 100.0, rh, T_SMALL, 500, DIM, Align::R);
+                        s.text(&ui::bytes(a.size), tr - 200.0, y, 96.0, rh, T_SMALL, 400, DIM, Align::R);
                     }
                     if f > 0.05 {
                         s.opacity *= f;
-                        appkit::button(s, x0 + cw - 112.0, y + rh / 2.0 - 15.0, 100.0, 30.0, "Uninstall", false, false, true);
+                        appkit::button(s, tr - 90.0, y + rh / 2.0 - 13.0, 90.0, 26.0, "Uninstall", false, false, true);
                         s.opacity = self.kit.page_t();
                     }
                     self.kit.hits.add(id, x0, y, cw, rh);
-                    if r + 1 < n {
-                        s.line(x0 + 56.0, y + rh, x0 + cw, y + rh, alpha(FG, 0.05), 1.0);
-                    }
-                    y += rh;
                 }
             }
+            y += rh;
         }
-        self.kit.content_h = y + self.kit.scroll + 40.0;
+        self.kit.content_h = y + self.kit.scroll + 24.0;
         self.kit.content_end(s);
         s.unclip();
-        self.kit.scrollbar(s, w - 8.0, 0.0, h);
+        self.kit.hits.floor = 0.0;
+        self.kit.scrollbar(s, w - 8.0, top, h - top);
+        // toolbar: back and forward, the page title
+        s.rrect(SIDE_W, 0.0, w - SIDE_W, top, 0.0, BG);
+        let bx = SIDE_W + 14.0;
+        s.rrect(bx, 10.0, 70.0, 32.0, 16.0, alpha(FG, 0.06));
+        s.line(bx + 35.0, 19.0, bx + 35.0, 33.0, alpha(FG, 0.12), 1.0);
+        for (id, x, g, on) in [(H_BACK, bx + 2.0, '\u{E76B}', self.at > 0), (H_FWD, bx + 36.0, '\u{E76C}', self.at + 1 < self.trail.len())] {
+            let f = self.kit.fade(id);
+            if on && f > 0.0 {
+                s.rrect(x, 12.0, 32.0, 28.0, 14.0, alpha(FG, 0.1 * f));
+            }
+            s.glyph(g, x, 10.0, 32.0, 32.0, 12.0, if on { FG } else { alpha(FG, 0.28) });
+            self.kit.hits.add(id, x, 10.0, 32.0, 32.0);
+        }
+        s.text(PAGES[self.page].0, bx + 84.0, 0.0, w - bx - 100.0, top, 15.5, 700, FG, Align::L);
+        if self.page == 6 {
+            let sw = 220.0f32.min((w - SIDE_W) * 0.4);
+            self.search.draw(s, w - 14.0 - sw, 12.0, sw, 28.0, "Search apps", self.kit.fade(H_SEARCH));
+            self.kit.hits.add(H_SEARCH, w - 14.0 - sw, 12.0, sw, 28.0);
+        }
+        ui::bar_edge(s, SIDE_W, w, self.kit.scroll);
     }
 
     fn tick(&mut self) -> bool {
-        self.kit.tick() || self.search.focused
+        self.kit.tick() || self.search.focused || self.find.focused
     }
 
     fn handle(&mut self, hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
@@ -811,6 +891,7 @@ impl App for System {
             WM_LBUTTONDOWN => {
                 let id = self.kit.clicked(lp);
                 self.search.focused = id == Some(H_SEARCH);
+                self.find.focused = id == Some(H_FIND);
                 if let Some(id) = id {
                     if (H_ROW..H_OPT).contains(&id) {
                         if let Some(Item::Slider(_, sid, _, _)) = self.items.get((id - H_ROW) as usize) {
@@ -839,6 +920,8 @@ impl App for System {
                     return Some(LRESULT(0));
                 }
                 match self.kit.clicked(lp) {
+                    Some(H_BACK) => self.step(false),
+                    Some(H_FWD) => self.step(true),
                     Some(id) if (H_NAV..H_NAV + PAGES.len() as u32).contains(&id) => self.go((id - H_NAV) as usize),
                     Some(id) if id >= H_OPT => {
                         let o = ((id - H_OPT) % 10) as usize;
@@ -866,7 +949,21 @@ impl App for System {
                 appkit::redraw(hwnd);
                 Some(LRESULT(0))
             }
+            WM_XBUTTONUP => {
+                self.step((wp.0 >> 16) & 0xffff == 2);
+                appkit::redraw(hwnd);
+                Some(LRESULT(0))
+            }
             WM_CHAR => {
+                if self.find.focused {
+                    if wp.0 == 13 {
+                        if let Some(p) = self.found().first().copied() {
+                            self.go(p);
+                        }
+                    } else {
+                        self.find.key(m, wp);
+                    }
+                }
                 if self.search.key(m, wp) {
                     self.kit.scroll_to = 0.0;
                     self.build();
@@ -901,7 +998,7 @@ impl App for System {
             WM_KEYDOWN => {
                 use windows::Win32::UI::Input::KeyboardAndMouse::*;
                 let vk = VIRTUAL_KEY(wp.0 as u16);
-                if !self.search.focused {
+                if !self.search.focused && !self.find.focused {
                     if vk == VK_DOWN && self.page + 1 < PAGES.len() {
                         self.go(self.page + 1);
                     } else if vk == VK_UP && self.page > 0 {
@@ -958,6 +1055,9 @@ pub fn main(arg: Option<String>) {
             apps: Vec::new(),
             apps_loaded: false,
             search: Input::default(),
+            find: Input::default(),
+            trail: vec![page],
+            at: 0,
             sliders: Vec::new(),
             drag: None,
             volume: 0.0,

@@ -12,7 +12,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, SetWindowSubclass, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const BAR: f32 = 44.0;
+const BAR: f32 = appkit::BAR;
 fn status_h() -> f32 {
     if crate::cfg::b("notes_status") {
         26.0
@@ -216,7 +216,7 @@ impl Note {
             let _ = MoveWindow(self.edit, 0, top, r.right, (bottom - top).max(0), true);
             if !self.find.is_invalid() {
                 let fw = (220.0 * k) as i32;
-                let _ = MoveWindow(self.find, r.right - fw - (12.0 * k) as i32, t0 + (10.0 * k) as i32, fw, (24.0 * k) as i32, true);
+                let _ = MoveWindow(self.find, r.right - fw - (12.0 * k) as i32, t0 + (14.0 * k) as i32, fw, (24.0 * k) as i32, true);
             }
         }
     }
@@ -436,23 +436,23 @@ impl App for Note {
         self.h = h;
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
         self.hits.clear();
-        let mut x = 10.0;
+        let mut x = 90.0;
         for (i, (b, g, _)) in BTNS.iter().enumerate() {
             if i == 4 || i == 6 {
-                s.line(x + 3.0, 12.0, x + 3.0, BAR - 12.0, LINE, 1.0);
+                s.line(x + 3.0, 17.0, x + 3.0, BAR - 17.0, LINE, 1.0);
                 x += 8.0;
             }
             let on = (*b == Btn::Wrap && self.wrap) || (*b == Btn::Find && self.finding);
             if on {
-                s.rrect(x, 7.0, 30.0, 30.0, 7.0, alpha(FG, 0.16));
+                s.rrect(x, 11.0, 30.0, 30.0, 15.0, alpha(FG, 0.16));
             }
-            appkit::icon_button(s, x, 7.0, 30.0, *g, self.hover == Some(i as u32), true);
-            self.hits.add(i as u32, x, 7.0, 30.0, 30.0);
+            appkit::icon_button(s, x, 11.0, 30.0, *g, self.hover == Some(i as u32), true);
+            self.hits.add(i as u32, x, 11.0, 30.0, 30.0);
             x += 32.0;
         }
         if !self.finding {
             let t = self.title();
-            s.text(&t, x + 10.0, 0.0, w - x - 20.0, BAR, 13.0, 600, alpha(FG, 0.85), Align::R);
+            s.text(&t, x + 10.0, 0.0, w - x - 20.0, BAR, 13.0, 700, FG, Align::R);
         }
         s.line(0.0, BAR - 0.5, w, BAR - 0.5, LINE, 1.0);
         let sh = status_h();

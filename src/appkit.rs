@@ -66,9 +66,28 @@ pub struct Spec {
 /// Height of the title bar with the window buttons (DIP)
 const TB: f32 = 32.0;
 
-/// Title bar height of a window: none in full screen
+/// Height of the toolbar at the top of the Mac-style apps; they draw it themselves
+pub const BAR: f32 = 52.0;
+
+/// Every app except Rusted Settings has the Mac look: one toolbar with the window buttons inside
+pub fn mac() -> bool {
+    MAC.with(|m| m.get())
+}
+
+/// Height of the area with the window buttons
+fn frame(h: HWND) -> f32 {
+    if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_CAPTION.0 != WS_CAPTION.0 {
+        0.0
+    } else if mac() {
+        BAR
+    } else {
+        TB
+    }
+}
+
+/// Title bar height of a window: none in full screen, or when the app draws its own toolbar
 fn tb(h: HWND) -> f32 {
-    if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+    if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_CAPTION.0 == WS_CAPTION.0 && !mac() {
         TB
     } else {
         0.0
@@ -102,7 +121,8 @@ pub fn kind() -> Option<Kind> {
 const LIGHTS: [(f32, u32); 3] = [(20.0, 0xff5f57), (40.0, 0xfebc2e), (60.0, 0x28c840)];
 
 fn light_at(x: f32, y: f32) -> Option<usize> {
-    if !(4.0..TB).contains(&y) {
+    let ok = if mac() { (y - BAR / 2.0).abs() <= 10.0 } else { (4.0..TB).contains(&y) };
+    if !ok {
         return None;
     }
     LIGHTS.iter().position(|l| (x - l.0).abs() <= 10.0)
@@ -114,15 +134,18 @@ fn draw_title(h: HWND, s: &mut Surface, w: f32) {
     let resizable = unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0;
     let active = unsafe { GetForegroundWindow() } == h;
     s.opacity = 1.0;
-    s.rrect(0.0, 0.0, w, TB, 0.0, BG);
-    if side > 0.0 {
-        s.rrect(0.0, 0.0, side, TB, 0.0, SIDEBAR);
-        s.line(side - 0.5, 0.0, side - 0.5, TB, LINE, 1.0);
+    let mid = frame(h) / 2.0;
+    if !mac() {
+        s.rrect(0.0, 0.0, w, TB, 0.0, BG);
+        if side > 0.0 {
+            s.rrect(0.0, 0.0, side, TB, 0.0, SIDEBAR);
+            s.line(side - 0.5, 0.0, side - 0.5, TB, LINE, 1.0);
+        }
+        let title = crate::wins::title_of(h);
+        let left = side.max(84.0);
+        let right = if side > 0.0 { 20.0 } else { 84.0 };
+        s.text(&title, left, 0.0, (w - left - right).max(1.0), TB, 13.0, 600, alpha(FG, if active { 0.85 } else { 0.45 }), Align::C);
     }
-    let title = crate::wins::title_of(h);
-    let left = side.max(84.0);
-    let right = if side > 0.0 { 20.0 } else { 84.0 };
-    s.text(&title, left, 0.0, (w - left - right).max(1.0), TB, 13.0, 600, alpha(FG, if active { 0.85 } else { 0.45 }), Align::C);
     let (over, press) = LIGHT.with(|l| l.get());
     for (i, (x, c)) in LIGHTS.iter().enumerate() {
         let on = (active || over.is_some()) && (i != 2 || resizable);
@@ -130,10 +153,10 @@ fn draw_title(h: HWND, s: &mut Surface, w: f32) {
             s.raw = true;
             let c = rgb(*c);
             let d = if press == Some(i) { 0.75 } else { 1.0 };
-            s.circle(*x, TB / 2.0, 6.5, (c.0 * d, c.1 * d, c.2 * d, 1.0));
+            s.circle(*x, mid, 6.5, (c.0 * d, c.1 * d, c.2 * d, 1.0));
             if over.is_some() {
                 // small, bold signs
-                let (cy, ink, t) = (TB / 2.0, (0.0, 0.0, 0.0, 0.72), 1.5);
+                let (cy, ink, t) = (mid, (0.0, 0.0, 0.0, 0.72), 1.5);
                 match i {
                     0 => {
                         s.line(x - 1.9, cy - 1.9, x + 1.9, cy + 1.9, ink, t);
@@ -145,13 +168,16 @@ fn draw_title(h: HWND, s: &mut Surface, w: f32) {
             }
             s.raw = false;
         } else {
-            s.circle(*x, TB / 2.0, 6.5, alpha(FG, 0.2));
+            s.circle(*x, mid, 6.5, alpha(FG, 0.2));
         }
     }
 }
 
 thread_local! {
     static SIDE: Cell<f32> = const { Cell::new(0.0) };
+    static MAC: Cell<bool> = const { Cell::new(false) };
+    /// clickable areas of the last frame: the rest of the toolbar moves the window
+    static HOT: RefCell<Vec<(f32, f32, f32, f32)>> = const { RefCell::new(Vec::new()) };
     static KIND: Cell<Option<Kind>> = const { Cell::new(None) };
     /// window button under the pointer, and the pressed one
     static LIGHT: Cell<(Option<usize>, Option<usize>)> = const { Cell::new((None, None)) };
@@ -209,7 +235,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     app.render(s, fw, fh - t);
                     s.unclip();
                     s.shift(0.0, 0.0);
-                    if t > 0.0 {
+                    if frame(h) > 0.0 {
                         draw_title(h, s, fw);
                     }
                     s.blit(dc, w, hh);
@@ -268,7 +294,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     return LRESULT(c as isize);
                 }
             }
-            LRESULT(if y < tb(h) && light_at(x, y).is_none() { HTCAPTION } else { HTCLIENT } as isize)
+            let hot = mac() && HOT.with(|l| l.borrow().iter().any(|a| x >= a.0 && x < a.0 + a.2 && y >= a.1 && y < a.1 + a.3));
+            LRESULT(if y < frame(h) && light_at(x, y).is_none() && !hot { HTCAPTION } else { HTCLIENT } as isize)
         }
         WM_NCACTIVATE => {
             redraw(h);
@@ -279,7 +306,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             redraw(h);
             r
         }
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK if tb(h) > 0.0 && title_mouse(h, m, lp) => LRESULT(0),
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK if frame(h) > 0.0 && title_mouse(h, m, lp) => LRESULT(0),
         crate::gfx::WM_MOUSELEAVE => {
             if LIGHT.with(|l| l.replace((None, None))).0.is_some() {
                 redraw(h);
@@ -422,6 +449,8 @@ pub fn run(spec: Spec, make: impl FnOnce(HWND) -> Box<dyn App>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         crate::cfg::init();
         crate::menu::dark();
+        // a single sticky note keeps its own small frame
+        MAC.with(|m| m.set(spec.kind != Kind::Settings && spec.title != "Sticky Note"));
         let aumid = HSTRING::from(spec.kind.aumid());
         let _ = SetCurrentProcessExplicitAppUserModelID(&aumid);
         let inst = GetModuleHandleW(None).unwrap_or_default();
@@ -505,13 +534,24 @@ fn set_window_aumid(hwnd: HWND, id: &str) {
 #[derive(Default)]
 pub struct Hits {
     list: Vec<(u32, f32, f32, f32, f32)>,
+    /// scrolled content above this line is under the toolbar and cannot be clicked
+    pub floor: f32,
 }
 
 impl Hits {
     pub fn clear(&mut self) {
         self.list.clear();
+        self.floor = 0.0;
+        HOT.with(|l| l.borrow_mut().clear());
     }
     pub fn add(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32) {
+        let (y, h) = if y < self.floor { (self.floor, h - (self.floor - y)) } else { (y, h) };
+        if h <= 0.0 {
+            return;
+        }
+        if y < BAR {
+            HOT.with(|l| l.borrow_mut().push((x, y, w, h)));
+        }
         self.list.push((id, x, y, w, h));
     }
     pub fn at(&self, x: f32, y: f32) -> Option<u32> {
@@ -530,7 +570,12 @@ pub fn button(s: &mut Surface, x: f32, y: f32, w: f32, h: f32, label: &str, hove
     } else {
         alpha(FG, 0.10)
     };
-    s.rrect(x, y, w, h, 7.0, bg);
+    if mac() {
+        let bh = h.min(28.0).max(h - 6.0);
+        s.rrect(x, y + (h - bh) / 2.0, w, bh, bh / 2.0, bg);
+    } else {
+        s.rrect(x, y, w, h, 7.0, bg);
+    }
     let ink = if !enabled { alpha(FG, 0.35) } else if primary { crate::gfx::on_accent() } else { FG };
     s.text(label, x, y, w, h, 13.0, 500, ink, Align::C);
 }
@@ -538,7 +583,7 @@ pub fn button(s: &mut Surface, x: f32, y: f32, w: f32, h: f32, label: &str, hove
 /// Tombol ikon kecil di toolbar
 pub fn icon_button(s: &mut Surface, x: f32, y: f32, size: f32, glyph: char, hover: bool, enabled: bool) {
     if hover && enabled {
-        s.rrect(x, y, size, size, 7.0, alpha(FG, 0.12));
+        s.rrect(x, y, size, size, if mac() { size / 2.0 } else { 7.0 }, alpha(FG, 0.12));
     }
     s.glyph(glyph, x, y, size, size, 15.0, if enabled { FG } else { alpha(FG, 0.3) });
 }
@@ -552,6 +597,16 @@ pub fn toggle(s: &mut Surface, x: f32, y: f32, t: f32, enabled: bool) {
     s.raw = true;
     let c = (off.0 + (on.0 - off.0) * t, off.1 + (on.1 - off.1) * t, off.2 + (on.2 - off.2) * t, off.3 + (on.3 - off.3) * t);
     s.opacity = if enabled { 1.0 } else { 0.4 };
+    if mac() {
+        // flat track with a wide knob
+        let (th, kw) = (20.0, 24.0);
+        let ty = y + (h - th) / 2.0;
+        s.rrect(x, ty, w, th, th / 2.0, c);
+        s.rrect(x + 2.0 + (w - kw - 4.0) * t, ty + 2.0, kw, th - 4.0, th / 2.0 - 2.0, rgb(0xffffff));
+        s.opacity = 1.0;
+        s.raw = raw;
+        return;
+    }
     s.rrect(x, y, w, h, h / 2.0, c);
     s.circle(x + h / 2.0 + (w - h) * t, y + h / 2.0, h / 2.0 - 2.0, rgb(0xffffff));
     s.opacity = 1.0;
@@ -565,6 +620,16 @@ pub fn slider(s: &mut Surface, x: f32, y: f32, w: f32, t: f32, hover: bool) {
     s.rrect(x, cy - 2.0, w, 4.0, 2.0, alpha(FG, 0.18));
     s.rrect(x, cy - 2.0, w * t, 4.0, 2.0, ACCENT);
     let kx = x + w * t;
+    if mac() {
+        let (kw, kh) = if hover { (24.0, 17.0) } else { (22.0, 15.0) };
+        let kx = (x + w * t).clamp(x + kw / 2.0, x + w - kw / 2.0);
+        s.shadow(kx - kw / 2.0, cy - kh / 2.0, kw, kh, kh / 2.0, 3.0, 0.3);
+        let raw = s.raw;
+        s.raw = true;
+        s.rrect(kx - kw / 2.0, cy - kh / 2.0, kw, kh, kh / 2.0, rgb(0xffffff));
+        s.raw = raw;
+        return;
+    }
     s.circle(kx, cy, if hover { 9.0 } else { 8.0 }, (0.0, 0.0, 0.0, 0.25));
     let raw = s.raw;
     s.raw = true;
@@ -575,9 +640,21 @@ pub fn slider(s: &mut Surface, x: f32, y: f32, w: f32, t: f32, hover: bool) {
 /// Segmented control: returns nothing, hit areas are added by the caller with `segment_rects`
 pub fn segmented(s: &mut Surface, x: f32, y: f32, w: f32, labels: &[&str], sel: usize, hover: Option<usize>) {
     let h = 28.0;
-    s.rrect(x, y, w, h, 7.0, alpha(FG, 0.08));
     let n = labels.len().max(1) as f32;
     let sw = w / n;
+    if mac() {
+        s.rrect(x, y, w, h, h / 2.0, alpha(FG, 0.07));
+        for (i, l) in labels.iter().enumerate() {
+            let sx = x + sw * i as f32;
+            let on = i == sel;
+            if on || hover == Some(i) {
+                s.rrect(sx + 2.0, y + 2.0, sw - 4.0, h - 4.0, h / 2.0 - 2.0, alpha(FG, if on { 0.17 } else { 0.05 }));
+            }
+            s.text(l, sx, y, sw, h, 12.5, if on { 600 } else { 400 }, FG, Align::C);
+        }
+        return;
+    }
+    s.rrect(x, y, w, h, 7.0, alpha(FG, 0.08));
     for (i, l) in labels.iter().enumerate() {
         let sx = x + sw * i as f32;
         if i == sel {

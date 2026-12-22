@@ -715,7 +715,7 @@ pub fn confirm(text: &str) -> bool {
 }
 
 /// Menu bar logo; style from settings
-fn logo(s: &mut Surface, cx: f32, cy: f32, k: f32) {
+pub fn logo(s: &mut Surface, cx: f32, cy: f32, k: f32) {
     match cfg::s("bar_logo").as_str() {
         "dot" => s.circle(cx, cy, 5.5 * k, FG),
         "accent" => {
@@ -739,7 +739,7 @@ fn logo(s: &mut Surface, cx: f32, cy: f32, k: f32) {
 }
 
 /// Baterai gaya macOS: badan bulat, isi sesuai persen, kutub kecil di kanan
-fn battery(s: &mut Surface, x: f32, cy: f32, pct: u8, charging: bool) {
+pub fn battery(s: &mut Surface, x: f32, cy: f32, pct: u8, charging: bool) {
     let (w, h) = (24.0, 12.0);
     let y = cy - h / 2.0;
     s.rrect_line(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 3.5, alpha(FG, 0.55), 1.0);

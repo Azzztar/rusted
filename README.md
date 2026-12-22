@@ -47,13 +47,51 @@ To remove Rusted, uninstall it like any other app. The uninstaller restores what
 
 <div align="center">
 
+<img src="docs/system.png" width="760" alt="System Settings in the light theme">
+
+<img src="docs/files.png" width="49%" alt="Files"> <img src="docs/control.png" width="49%" alt="Control Panel">
+
 <img src="docs/search.png" width="620" alt="Search with Sleep, Restart and Shut Down buttons">
 
-<img src="docs/paint.png" width="62%" alt="Paint"> <img src="docs/calculator.png" width="26%" alt="Calculator">
+<img src="docs/paint.png" width="66%" alt="Paint"> <img src="docs/calculator.png" width="26%" alt="Calculator">
 
 <img src="docs/clock.png" width="720" alt="Clock with two running timers">
 
 </div>
+
+## Performance
+
+Measured on one laptop (AMD Ryzen 5 6600H, 13.7 GB of usable memory, Windows 11 Pro build 26300) with Rusted 1.5.0. Lower is better.
+
+### Opening an app
+
+| App | Windows app opens in | Rusted app opens in | Windows app memory | Rusted app memory |
+| --- | ---: | ---: | ---: | ---: |
+| Calculator | 425 ms | **59 ms** | 31 MB | **8 MB** |
+| Paint | 301 ms | **58 ms** | 78 MB | **26 MB** |
+| Settings / System Settings | 412 ms | **57 ms** | 45 MB | **17 MB** |
+| File Explorer / Files | 633 ms | **63 ms** | 95 MB | **22 MB** |
+| Notepad / Notes | 276 ms | **77 ms** | 72 MB | **11 MB** |
+
+### At idle
+
+| | Without Rusted | With Rusted |
+| --- | ---: | ---: |
+| Memory in use, whole computer | 8,156 MB | 8,150 MB |
+| Rusted itself | none | 34 MB, about 0.1% CPU |
+
+At idle Rusted does not free memory: Explorer keeps running behind it, so Rusted adds its own 34 MB. The totals differ by less than what other open apps change by themselves. Shell mode, where Explorer is closed, was not measured.
+
+<details>
+<summary><b>How it was measured</b></summary>
+
+- The Windows apps were measured with Rusted closed, the Rusted apps with Rusted running.
+- Time: from the launch until the app's window is on screen, not until all its content has loaded. Median of 4 launches for Windows and 8 for Rusted, including the slower first one.
+- Memory: private working set of the app's own process, 2 seconds after its window appears. For File Explorer it is the increase in `explorer.exe`.
+- Idle: 20 seconds without input, with the same other apps open. Memory is the median of 10 readings; Rusted's CPU is its share of all cores.
+- Results on other computers will differ.
+
+</details>
 
 ## Shortcuts
 

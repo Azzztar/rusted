@@ -117,15 +117,15 @@ impl App for Board {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let x = 26.0;
-        let cw = w - 52.0;
-        self.kit.heading(s, "Sticky Notes", "", x, 20.0, 260.0);
-        appkit::button(s, w - 26.0 - 110.0, 26.0, 110.0, 32.0, "New Note", self.kit.hover == Some(H_NEW), true, true);
-        self.kit.hits.add(H_NEW, w - 136.0, 26.0, 110.0, 32.0);
+        let x = 20.0;
+        let cw = w - 40.0;
+        ui::bar(s, 0.0, w, "Sticky Notes", "");
+        appkit::button(s, w - 114.0, 11.0, 100.0, 30.0, "New Note", self.kit.hover == Some(H_NEW), true, true);
+        self.kit.hits.add(H_NEW, w - 114.0, 11.0, 100.0, 30.0);
         let sw = (w - 420.0).clamp(120.0, 240.0);
-        self.search.draw(s, w - 148.0 - sw, 25.0, sw, 34.0, "Search notes", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, w - 148.0 - sw, 25.0, sw, 34.0);
-        let ly = 82.0;
+        self.search.draw(s, w - 124.0 - sw, 12.0, sw, 28.0, "Search notes", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, w - 124.0 - sw, 12.0, sw, 28.0);
+        let ly = 60.0;
         self.kit.view_h = h - ly - 12.0;
         s.clip(0.0, ly, w, self.kit.view_h);
         self.kit.content_begin(s);

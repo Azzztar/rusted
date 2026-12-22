@@ -1,7 +1,7 @@
 //! Rapikan Windows: matikan iklan, telemetri, dan layanan yang tidak perlu, hapus app bawaan,
 //! atur app startup, dan sambungkan app Rusted ke Windows. Semua lewat sakelar; perubahan baru
 //! dijalankan setelah "Apply". Yang butuh admin dijalankan dalam satu proses yang ditinggikan.
-use crate::appkit::{self, App, Hits, Spec, BG, LINE, SIDEBAR};
+use crate::appkit::{self, App, Hits, Spec, BG, LINE};
 use crate::ctx;
 use crate::gfx::{alpha, rgb, Align, Surface, ACCENT, DIM, FG};
 use crate::icons::Kind;
@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const SIDE: f32 = 230.0;
+const SIDE: f32 = 224.0;
 const BOTTOM: f32 = 60.0;
 const WM_DONE: u32 = WM_APP + 40;
 const WM_APPX: u32 = WM_APP + 41;
@@ -462,11 +462,8 @@ impl App for Rapikan {
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
         // sidebar
         appkit::note_side(SIDE);
-        s.rrect(0.0, 0.0, SIDE, h, 0.0, SIDEBAR);
-        s.line(SIDE - 0.5, 0.0, SIDE - 0.5, h, LINE, 1.0);
-        crate::icons::draw(s, Kind::Tweaks, 20.0, 18.0, 34.0);
-        s.text("Windows Tweaks", 62.0, 18.0, SIDE - 70.0, 34.0, 16.0, 700, FG, Align::L);
-        let mut y = 72.0;
+        crate::ui::side(s, SIDE, h);
+        let mut y = appkit::BAR + 4.0;
         for (i, (c, name, g, _)) in CATS.iter().enumerate() {
             let n = self.rows.iter().filter(|r| r.cat == *c && r.want != r.on).count();
             let active = *c == self.cat;
@@ -476,33 +473,31 @@ impl App for Rapikan {
                     self.pill = y;
                 }
                 let py = self.pill;
-                s.rrect(10.0, py, SIDE - 20.0, 34.0, 8.0, alpha(FG, 0.14));
-                s.rrect(10.0, py + 9.0, 3.0, 16.0, 1.5, ACCENT);
+                s.rrect(10.0, py, SIDE - 20.0, 30.0, 8.0, ACCENT);
             } else if self.hover == Some(H_CAT + i as u32) {
-                s.rrect(10.0, y, SIDE - 20.0, 34.0, 8.0, alpha(FG, 0.07));
+                s.rrect(10.0, y, SIDE - 20.0, 30.0, 8.0, alpha(FG, 0.05));
             }
-            s.glyph(*g, 16.0, y, 30.0, 34.0, 15.0, if active { ACCENT } else { DIM });
-            s.text(name, 50.0, y, SIDE - 90.0, 34.0, 13.5, if active { 600 } else { 400 }, FG, Align::L);
+            crate::ui::tile(s, *g, [0x0a84ff, 0xbf5af2, 0x8e8e93, 0xff375f, 0x30d158][i % 5], 18.0, y + 5.0, 20.0);
+            s.text(name, 46.0, y, SIDE - 86.0, 30.0, 13.0, if active { 500 } else { 400 }, if active { crate::gfx::on_accent() } else { FG }, Align::L);
             if n > 0 {
-                s.circle(SIDE - 32.0, y + 17.0, 9.0, ACCENT);
-                s.text(&n.to_string(), SIDE - 41.0, y, 18.0, 34.0, 11.0, 700, crate::gfx::on_accent(), Align::C);
+                s.circle(SIDE - 28.0, y + 15.0, 9.0, if active { alpha(crate::gfx::on_accent(), 0.25) } else { ACCENT });
+                s.text(&n.to_string(), SIDE - 37.0, y, 18.0, 30.0, 11.0, 700, crate::gfx::on_accent(), Align::C);
             }
-            self.hits.add(H_CAT + i as u32, 10.0, y, SIDE - 20.0, 34.0);
-            y += 38.0;
+            self.hits.add(H_CAT + i as u32, 10.0, y, SIDE - 20.0, 30.0);
+            y += 31.0;
         }
 
         // isi
-        let x0 = SIDE + 32.0;
-        let cw = (w - x0 - 32.0).max(200.0);
+        let x0 = SIDE + 24.0;
+        let cw = (w - x0 - 24.0).max(200.0);
         let (title, desc) = CATS.iter().find(|c| c.0 == self.cat).map(|c| (c.1, c.3)).unwrap_or(("", ""));
         let view_h = h - BOTTOM;
-        s.clip(SIDE, 0.0, w - SIDE, view_h);
+        s.clip(SIDE, appkit::BAR, w - SIDE, view_h - appkit::BAR);
+        self.hits.floor = appkit::BAR;
         let e = 1.0 - (1.0 - self.fade).powi(3);
         s.opacity = 0.25 + 0.75 * e;
-        let mut y = 26.0 - self.scroll + (1.0 - e) * 14.0;
-        s.text(title, x0, y, cw, 34.0, 26.0, 700, FG, Align::L);
-        y += 38.0;
-        y += s.text_block(desc, x0, y, cw, 13.0, 400, DIM, true) + 18.0;
+        let mut y = appkit::BAR + 8.0 - self.scroll + (1.0 - e) * 14.0;
+        y += s.text_block(desc, x0 + 4.0, y, cw - 8.0, 12.0, 400, DIM, true) + 12.0;
         let vis = self.visible();
         if self.cat == Cat::AppBawaan && !self.appx_loaded {
             s.text("Loading apps…", x0, y, cw, 30.0, 13.0, 400, DIM, Align::L);
@@ -516,8 +511,7 @@ impl App for Rapikan {
             // kartu berisi baris-baris
             let heights: Vec<f32> = vis.iter().map(|i| 46.0 + s.text_block(&self.rows[*i].desc, 0.0, 0.0, cw - 110.0, 12.0, 400, DIM, false).min(54.0)).collect();
             let total: f32 = heights.iter().sum();
-            s.rrect(x0, y, cw, total, 12.0, alpha(FG, 0.045));
-            s.rrect_line(x0 + 0.5, y + 0.5, cw - 1.0, total - 1.0, 11.5, LINE, 1.0);
+            crate::ui::card(s, x0, y, cw, total);
             for (n, i) in vis.iter().enumerate() {
                 let r = &self.rows[*i];
                 let rh = heights[n];
@@ -529,12 +523,12 @@ impl App for Rapikan {
                 if changed {
                     s.circle(x0 + 10.0, y + 22.0, 3.0, ACCENT);
                 }
-                let tw = s.measure(&r.title, 14.0, 600).min(cw - 200.0);
-                s.text(&r.title, tx, y + 10.0, tw + 2.0, 22.0, 14.0, 600, FG, Align::L);
+                let tw = s.measure(&r.title, 13.0, 500).min(cw - 200.0);
+                s.text(&r.title, tx, y + 8.0, tw + 2.0, 22.0, 13.0, 500, FG, Align::L);
                 tx += tw + 8.0;
                 if r.admin {
-                    s.rrect(tx, y + 13.0, 44.0, 17.0, 5.0, alpha(rgb(0xff9f0a), 0.2));
-                    s.text("Admin", tx, y + 13.0, 44.0, 17.0, 10.5, 600, rgb(0xffb340), Align::C);
+                    s.rrect(tx, y + 11.0, 44.0, 17.0, 5.0, alpha(rgb(0xff9f0a), 0.2));
+                    s.text("Admin", tx, y + 11.0, 44.0, 17.0, 10.5, 600, rgb(0xffb340), Align::C);
                 }
                 s.clip(x0, y, cw, rh);
                 s.text_block(&r.desc, x0 + 18.0, y + 32.0, cw - 110.0, 12.0, 400, DIM, true);
@@ -548,11 +542,14 @@ impl App for Rapikan {
         }
         s.opacity = 1.0;
         s.unclip();
+        self.hits.floor = 0.0;
+        crate::ui::bar(s, SIDE, w, title, "");
+        crate::ui::bar_edge(s, SIDE, w, self.scroll);
         self.content_h = y + self.scroll + 20.0;
         let max = (self.content_h - view_h).max(0.0);
         if max > 0.0 {
             let bh = (view_h * view_h / self.content_h).max(30.0);
-            s.rrect(w - 7.0, (view_h - bh) * (self.scroll / max), 4.0, bh, 2.0, alpha(FG, 0.25));
+            s.rrect(w - 7.0, appkit::BAR + (view_h - appkit::BAR - bh) * (self.scroll / max), 4.0, bh, 2.0, alpha(FG, 0.25));
         }
 
         // bilah bawah

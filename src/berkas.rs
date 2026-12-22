@@ -1183,9 +1183,11 @@ impl Berkas {
     }
 
     fn sidebar(&mut self, s: &mut Surface, h: f32) {
-        s.rrect(0.0, TOOL, side_w(), h - TOOL, 0.0, SIDEBAR);
-        s.line(side_w() - 0.5, TOOL, side_w() - 0.5, h, LINE, 1.0);
-        let mut y = TOOL + 12.0;
+        if side_w() <= 0.0 {
+            return;
+        }
+        crate::ui::side(s, side_w(), h);
+        let mut y = TOOL + 4.0;
         let mut section = None;
         for (i, (name, path, g, fav)) in self.side.clone().into_iter().enumerate() {
             let sec = if fav { "Favorites" } else { "Locations" };
@@ -1200,21 +1202,22 @@ impl Berkas {
             let active = path == self.cwd;
             let hv = self.hover == Some(H_SIDE + i as u32);
             if active {
-                s.rrect(8.0, y, side_w() - 16.0, 30.0, 7.0, alpha(FG, 0.14));
+                s.rrect(10.0, y, side_w() - 20.0, 28.0, 8.0, alpha(FG, 0.11));
             } else if hv {
-                s.rrect(8.0, y, side_w() - 16.0, 30.0, 7.0, alpha(FG, 0.07));
+                s.rrect(10.0, y, side_w() - 20.0, 28.0, 8.0, alpha(FG, 0.05));
             }
-            s.glyph(g, 14.0, y, 28.0, 30.0, 14.0, if fav { ACCENT } else { DIM });
-            s.text(&name, 46.0, y, side_w() - 58.0, 30.0, 13.0, 400, FG, Align::L);
-            self.hits.add(H_SIDE + i as u32, 8.0, y, side_w() - 16.0, 30.0);
-            y += 31.0;
+            s.glyph(g, 15.0, y, 26.0, 28.0, 14.0, ACCENT);
+            s.text(&name, 46.0, y, side_w() - 58.0, 28.0, 13.0, 400, FG, Align::L);
+            self.hits.add(H_SIDE + i as u32, 10.0, y, side_w() - 20.0, 28.0);
+            y += 29.0;
         }
     }
 
     fn toolbar(&mut self, s: &mut Surface, w: f32) {
-        s.rrect(0.0, 0.0, w, TOOL, 0.0, BG);
-        s.line(0.0, TOOL - 0.5, w, TOOL - 0.5, LINE, 1.0);
-        let mut x = 12.0;
+        let left = side_w();
+        s.rrect(left, 0.0, w - left, TOOL, 0.0, BG);
+        let mut x = if left > 0.0 { left + 14.0 } else { 90.0 };
+        s.rrect(x - 3.0, 9.0, 100.0, 34.0, 17.0, alpha(FG, 0.06));
         for (id, g, en) in [(H_BACK, '\u{E72B}', !self.back.is_empty()), (H_FWD, '\u{E72A}', !self.fwd.is_empty()), (H_UP, '\u{E74A}', !self.cwd.as_os_str().is_empty())] {
             appkit::icon_button(s, x, 11.0, 30.0, g, self.hover == Some(id), en);
             self.hits.add(id, x, 11.0, 30.0, 30.0);
@@ -1222,8 +1225,7 @@ impl Berkas {
         }
         x += 8.0;
         // jalur: tiap bagian bisa diklik
-        let right = w - 300.0;
-        s.rrect(x, 10.0, right - x, 32.0, 8.0, alpha(FG, 0.06));
+        let right = w - if w - left < 520.0 { 210.0 } else { 270.0 };
         self.hits.add(H_PATHBAR, x, 10.0, right - x, 32.0);
         let mut parts: Vec<(String, PathBuf)> = vec![("This PC".into(), PathBuf::new())];
         let mut acc = PathBuf::new();
@@ -1244,7 +1246,7 @@ impl Berkas {
             parts.push((label, p));
         }
         // kalau terlalu panjang, bagian depan dipotong
-        let widths: Vec<f32> = parts.iter().map(|(l, _)| s.measure(l, 13.0, 500) + 16.0).collect();
+        let widths: Vec<f32> = parts.iter().enumerate().map(|(i, (l, _))| s.measure(l, 13.0, if i + 1 == parts.len() { 700 } else { 400 }) + 18.0).collect();
         let avail = right - x - 12.0;
         let mut start = 0;
         while widths[start..].iter().sum::<f32>() + (parts.len() - start) as f32 * 14.0 > avail && start + 1 < parts.len() {
@@ -1257,13 +1259,13 @@ impl Berkas {
                 s.glyph('\u{E76C}', cx - 2.0, 10.0, 14.0, 32.0, 9.0, DIM);
                 cx += 12.0;
             }
-            let bw = widths[i];
+            let bw = widths[i].min((right - 6.0 - cx).max(30.0));
             let id = H_CRUMB + i as u32;
             if self.hover == Some(id) {
                 s.rrect(cx, 14.0, bw, 24.0, 6.0, alpha(FG, 0.12));
             }
             let last = i + 1 == parts.len();
-            s.text(label, cx + 8.0, 10.0, bw - 16.0, 32.0, 13.0, if last { 600 } else { 400 }, if last { FG } else { alpha(FG, 0.75) }, Align::L);
+            s.text(label, cx + 8.0, 10.0, bw - 16.0, 32.0, 13.0, if last { 700 } else { 400 }, if last { FG } else { DIM }, Align::L);
             self.hits.add(id, cx, 14.0, bw, 24.0);
             cx += bw;
         }
@@ -1281,12 +1283,12 @@ impl Berkas {
         self.hits.add(H_NEWDIR, rx, 11.0, 30.0, 30.0);
         rx += 40.0;
         let sw = w - rx - 12.0;
-        s.rrect(rx, 10.0, sw, 32.0, 8.0, alpha(FG, if self.filter.is_empty() { 0.06 } else { 0.12 }));
-        s.glyph('\u{E721}', rx + 4.0, 10.0, 26.0, 32.0, 12.0, DIM);
+        s.rrect(rx, 11.0, sw, 30.0, 15.0, alpha(FG, if self.filter.is_empty() { 0.06 } else { 0.12 }));
+        s.glyph('\u{E721}', rx + 7.0, 10.0, 26.0, 32.0, 12.0, DIM);
         if self.filter.is_empty() {
-            s.text("Search this folder", rx + 30.0, 10.0, sw - 36.0, 32.0, 13.0, 400, alpha(DIM, 0.8), Align::L);
+            s.text("Search", rx + 33.0, 10.0, sw - 42.0, 32.0, 13.0, 400, alpha(DIM, 0.8), Align::L);
         } else {
-            s.text(&self.filter, rx + 30.0, 10.0, sw - 36.0, 32.0, 13.0, 400, FG, Align::L);
+            s.text(&self.filter, rx + 33.0, 10.0, sw - 42.0, 32.0, 13.0, 400, FG, Align::L);
         }
         self.hits.add(H_SEARCH, rx, 10.0, sw, 32.0);
     }

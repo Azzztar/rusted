@@ -72,24 +72,7 @@ impl Desktop {
     pub fn load(&mut self) {
         let (mon, _) = ctx::screen();
         let (w, h) = (mon.right - mon.left, mon.bottom - mon.top);
-        let source = cfg::s("desktop_source");
-        let p = match source.as_str() {
-            "image" => cfg::s("desktop_image"),
-            "color" | "gradient" => String::new(),
-            _ => {
-                let mut path = [0u16; 1024];
-                unsafe {
-                    let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-                }
-                let n = path.iter().position(|c| *c == 0).unwrap_or(0);
-                String::from_utf16_lossy(&path[..n])
-            }
-        };
-        let base = crate::gfx::rgb(cfg::hex("desktop_color"));
-        let fill = [(base.2 * 255.0) as u8, (base.1 * 255.0) as u8, (base.0 * 255.0) as u8];
-        let pixels = if p.is_empty() { None } else { cover(&p, w as u32, h as u32, &cfg::s("desktop_fit"), fill) };
-        let solid = source == "color";
-        let acc = crate::gfx::accent();
+        let pixels = background(w as u32, h as u32);
         unsafe {
             if !self.bmp.is_invalid() {
                 let _ = DeleteObject(self.bmp.into());
@@ -102,26 +85,8 @@ impl Desktop {
             let mut bits = std::ptr::null_mut();
             if let Ok(b) = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) {
                 let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
-                match pixels {
-                    Some(px) if px.len() == dst.len() => dst.copy_from_slice(&px),
-                    _ => {
-                        // no image: a solid color, or a gradient from the accent color
-                        for y in 0..h {
-                            let t = y as f32 / h as f32;
-                            let (r, g, bl) = if solid {
-                                (fill[2] as f32, fill[1] as f32, fill[0] as f32)
-                            } else {
-                                (acc.0 * 120.0 * (1.0 - t) + 12.0, acc.1 * 120.0 * (1.0 - t) + 14.0, acc.2 * 120.0 * (1.0 - t) + 22.0)
-                            };
-                            for x in 0..w {
-                                let i = ((y * w + x) * 4) as usize;
-                                dst[i] = bl as u8;
-                                dst[i + 1] = g as u8;
-                                dst[i + 2] = r as u8;
-                                dst[i + 3] = 255;
-                            }
-                        }
-                    }
+                if pixels.len() == dst.len() {
+                    dst.copy_from_slice(&pixels);
                 }
                 self.bmp = b;
                 self.size = (w, h);
@@ -565,6 +530,51 @@ impl Desktop {
 }
 
 /// Wallpaper scaled to the screen (Fill, Fit, Stretch or Center); BGRA pixels
+/// The picture behind the desktop; empty = a color or a gradient
+pub fn picture() -> String {
+    match cfg::s("desktop_source").as_str() {
+        "image" => cfg::s("desktop_image"),
+        "color" | "gradient" => String::new(),
+        _ => {
+            let mut path = [0u16; 1024];
+            unsafe {
+                let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+            }
+            let n = path.iter().position(|c| *c == 0).unwrap_or(0);
+            String::from_utf16_lossy(&path[..n])
+        }
+    }
+}
+
+/// The desktop background as BGRA pixels
+pub fn background(w: u32, h: u32) -> Vec<u8> {
+    let base = crate::gfx::rgb(cfg::hex("desktop_color"));
+    let fill = [(base.2 * 255.0) as u8, (base.1 * 255.0) as u8, (base.0 * 255.0) as u8];
+    let p = picture();
+    let size = (w * h * 4) as usize;
+    if !p.is_empty() {
+        if let Some(px) = cover(&p, w, h, &cfg::s("desktop_fit"), fill).filter(|px| px.len() == size) {
+            return px;
+        }
+    }
+    // no image: a solid color, or a gradient from the accent color
+    let solid = cfg::s("desktop_source") == "color";
+    let acc = crate::gfx::accent();
+    let mut dst = Vec::with_capacity(size);
+    for y in 0..h {
+        let t = y as f32 / h as f32;
+        let px = if solid {
+            [fill[0], fill[1], fill[2], 255]
+        } else {
+            [(acc.2 * 120.0 * (1.0 - t) + 22.0) as u8, (acc.1 * 120.0 * (1.0 - t) + 14.0) as u8, (acc.0 * 120.0 * (1.0 - t) + 12.0) as u8, 255]
+        };
+        for _ in 0..w {
+            dst.extend_from_slice(&px);
+        }
+    }
+    dst
+}
+
 fn cover(path: &str, w: u32, h: u32, fit: &str, fill: [u8; 3]) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;

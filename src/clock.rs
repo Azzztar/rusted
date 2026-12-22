@@ -244,20 +244,21 @@ impl Clock {
     }
 
     fn head(&mut self, s: &mut Surface, title: &str, add: Option<&str>, x: f32, w: f32) {
-        self.kit.heading(s, title, "", x, 24.0, w);
+        let end = x + w + 28.0;
+        ui::bar(s, ui::SIDE_W, end, title, "");
         if let Some(a) = add {
-            let bw = 120.0;
-            appkit::button(s, x + w - bw, 30.0, bw, 32.0, a, self.kit.hover == Some(H_ADD), true, true);
-            self.kit.hits.add(H_ADD, x + w - bw, 30.0, bw, 32.0);
+            let bw = 104.0;
+            appkit::button(s, end - 14.0 - bw, 11.0, bw, 30.0, a, self.kit.hover == Some(H_ADD), true, true);
+            self.kit.hits.add(H_ADD, end - 14.0 - bw, 11.0, bw, 30.0);
         }
     }
 
     fn world(&mut self, s: &mut Surface, x: f32, w: f32, h: f32) {
         self.head(s, if self.adding { "Add a City" } else { "World Clock" }, Some(if self.adding { "Done" } else { "Add City" }), x, w);
-        let ly = if self.adding { 126.0 } else { 90.0 };
+        let ly = if self.adding { 100.0 } else { 62.0 };
         if self.adding {
-            self.search.draw(s, x, 82.0, w, 34.0, "Search cities", self.kit.fade(H_SEARCH));
-            self.kit.hits.add(H_SEARCH, x, 82.0, w, 34.0);
+            self.search.draw(s, x, 60.0, w, 30.0, "Search cities", self.kit.fade(H_SEARCH));
+            self.kit.hits.add(H_SEARCH, x, 60.0, w, 30.0);
         }
         self.kit.view_h = h - ly - 16.0;
         s.clip(x - 6.0, ly, w + 12.0, self.kit.view_h);
@@ -325,7 +326,7 @@ impl Clock {
 
     fn alarm_page(&mut self, s: &mut Surface, x: f32, w: f32, h: f32) {
         self.head(s, "Alarms", Some("Add Alarm"), x, w);
-        let ly = 90.0;
+        let ly = 62.0;
         self.kit.view_h = h - ly - 44.0;
         s.clip(x - 6.0, ly, w + 12.0, self.kit.view_h);
         self.kit.content_begin(s);
@@ -378,7 +379,7 @@ impl Clock {
     fn timer_page(&mut self, s: &mut Surface, x: f32, w: f32, h: f32) {
         self.head(s, "Timers", None, x, w);
         self.kit.content_begin(s);
-        let y = 88.0 + self.kit.rise();
+        let y = 62.0 + self.kit.rise();
         let n = PRESETS.len() + 1;
         let cols = if w > 640.0 { n } else { n.div_ceil(2) };
         let bw = (w - 8.0 * (cols - 1) as f32) / cols as f32;
@@ -581,7 +582,7 @@ impl App for Clock {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        self.kit.sidebar(s, Kind::Clock, "Clock", &[("World Clock", '\u{E774}'), ("Alarms", '\u{EA8F}'), ("Timers", '\u{E916}'), ("Stopwatch", '\u{E823}')], &[], self.page, h, H_NAV);
+        self.kit.sidebar(s, &[("World Clock", '\u{E774}'), ("Alarms", '\u{EA8F}'), ("Timers", '\u{E916}'), ("Stopwatch", '\u{E823}')], &[], self.page, h, H_NAV);
         let x = ui::SIDE_W + 28.0;
         let cw = w - x - 28.0;
         match self.page {

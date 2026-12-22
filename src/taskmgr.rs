@@ -2,7 +2,7 @@
 //! end task, and a performance view with smooth graphs for CPU, memory, disk and network.
 use crate::appkit::{self, App, Spec, BG, LINE};
 use crate::ctx;
-use crate::gfx::{self, alpha, Align, Surface, ACCENT, DIM, FG};
+use crate::gfx::{self, alpha, Align, Surface, DIM, FG};
 use crate::icons::Kind;
 use crate::menu::{self, Entry};
 use crate::ui::{self, Input, Kit, SIDE_W, T_BODY, T_SMALL};
@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const PAGES: [(&str, char); 3] = [("Processes", '\u{E9F5}'), ("Performance", '\u{E9D9}'), ("Startup Apps", '\u{E7E8}')];
 const T_SAMPLE: usize = 7;
 const HISTORY: usize = 60;
-const ROW_H: f32 = 38.0;
+const ROW_H: f32 = 30.0;
 
 const H_NAV: u32 = 10;
 const H_SEARCH: u32 = 100;
@@ -330,23 +330,23 @@ impl TaskMgr {
         let rows = self.rows();
         let k = &mut self.kit;
         let top = 22.0;
-        s.text("Processes", x0, top, 300.0, 40.0, ui::T_LARGE, 700, FG, Align::L);
         let total_cpu = self.cpu_hist.last().copied().unwrap_or(0.0);
         let sub = format!("{} processes  \u{00B7}  CPU {:.0}%  \u{00B7}  Memory {:.0}%", self.procs, total_cpu * 100.0, self.mem_hist.last().copied().unwrap_or(0.0) * 100.0);
-        s.text(&sub, x0, top + 40.0, 520.0, 20.0, T_SMALL, 500, DIM, Align::L);
+        let end = x0 + w + 20.0;
+        ui::bar(s, SIDE_W, end, "Processes", &sub);
         // search and end task
-        let sw = 240.0;
-        let ex = x0 + w - 120.0;
-        self.search.draw(s, ex - sw - 12.0, top + 6.0, sw, 34.0, "Search processes", k.fade(H_SEARCH));
-        k.hits.add(H_SEARCH, ex - sw - 12.0, top + 6.0, sw, 34.0);
+        let sw = 200.0f32.min(w * 0.3);
+        let ex = end - 104.0;
+        self.search.draw(s, ex - sw - 10.0, 12.0, sw, 28.0, "Search processes", k.fade(H_SEARCH));
+        k.hits.add(H_SEARCH, ex - sw - 10.0, 12.0, sw, 28.0);
         let can_end = self.sel.is_some();
-        appkit::button(s, ex, top + 8.0, 120.0, 30.0, "End Task", k.hover == Some(H_END), true, can_end);
+        appkit::button(s, ex, 11.0, 90.0, 30.0, "End Task", k.hover == Some(H_END), true, can_end);
         if can_end {
-            k.hits.add(H_END, ex, top + 8.0, 120.0, 30.0);
+            k.hits.add(H_END, ex, 11.0, 90.0, 30.0);
         }
 
         // columns
-        let hy = top + 78.0;
+        let hy = top + 32.0;
         let cpu_x = x0 + w - 250.0;
         let mem_x = x0 + w - 130.0;
         let cols = [(H_COL, "Name", x0 + 14.0, Sort::Name, Align::L, 200.0), (H_COL + 1, "CPU", cpu_x, Sort::Cpu, Align::R, 100.0), (H_COL + 2, "Memory", mem_x, Sort::Mem, Align::R, 116.0)];
@@ -383,28 +383,33 @@ impl TaskMgr {
                     let apps_first = self.groups.iter().any(|g| g.app);
                     let label = if header_n == 0 && apps_first { "Apps" } else { "Background Processes" };
                     let n = self.groups.iter().filter(|g| g.app == (label == "Apps")).count();
-                    ui::section(s, &format!("{label}  ({n})"), x0, y + 12.0, 300.0);
+                    ui::section(s, &format!("{label}  ({n})"), x0, y + 6.0, 300.0);
                     header_n += 1;
                 }
                 Some(i) => {
                     let g = &self.groups[*i];
                     let id = H_ROW + *i as u32;
                     let sel = self.sel.as_deref() == Some(g.name.as_str());
+                    let (mut ink, mut dim) = (FG, DIM);
                     if sel {
-                        s.rrect(x0, y + 2.0, w, ROW_H - 4.0, 9.0, alpha(ACCENT, 0.28));
+                        ink = ui::selected(s, x0, y + 1.0, w, ROW_H - 2.0);
+                        dim = ink;
                     } else {
-                        ui::hover_row(s, x0, y + 2.0, w, ROW_H - 4.0, k.fade(id));
+                        if i % 2 == 1 {
+                            s.rrect(x0, y + 1.0, w, ROW_H - 2.0, 7.0, alpha(FG, 0.03));
+                        }
+                        ui::hover_row(s, x0, y + 1.0, w, ROW_H - 2.0, k.fade(id));
                     }
                     // CPU heat behind the value
                     let heat = (g.cpu / 25.0).clamp(0.0, 1.0);
-                    if heat > 0.02 {
-                        s.rrect(cpu_x + 20.0, y + 7.0, 84.0, ROW_H - 14.0, 6.0, alpha(ui::ORANGE, 0.08 + 0.32 * heat));
+                    if heat > 0.02 && !sel {
+                        s.rrect(cpu_x + 20.0, y + 5.0, 84.0, ROW_H - 10.0, 6.0, alpha(ui::ORANGE, 0.08 + 0.32 * heat));
                     }
                     let mheat = (g.mem as f32 / (1024.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0);
-                    if mheat > 0.2 {
-                        s.rrect(mem_x + 10.0, y + 7.0, 110.0, ROW_H - 14.0, 6.0, alpha(ui::TEAL, 0.06 + 0.22 * mheat));
+                    if mheat > 0.2 && !sel {
+                        s.rrect(mem_x + 10.0, y + 5.0, 110.0, ROW_H - 10.0, 6.0, alpha(ui::TEAL, 0.06 + 0.22 * mheat));
                     }
-                    let isz = 22.0;
+                    let isz = 18.0;
                     if !g.exe.is_empty() {
                         let key = format!("tm|{}", g.exe);
                         match ctx::icon(&key, &g.exe, 48) {
@@ -415,9 +420,9 @@ impl TaskMgr {
                         s.glyph('\u{E7B8}', x0 + 14.0, y, isz, ROW_H, 15.0, DIM);
                     }
                     let label = if g.pids.len() > 1 { format!("{}  ({})", g.name, g.pids.len()) } else { g.name.clone() };
-                    s.text(&label, x0 + 48.0, y, cpu_x - x0 - 60.0, ROW_H, T_BODY, if g.app { 500 } else { 400 }, FG, Align::L);
-                    s.text(&format!("{:.1}%", g.cpu), cpu_x, y, 100.0, ROW_H, T_BODY, 500, if g.cpu >= 0.05 { FG } else { DIM }, Align::R);
-                    s.text(&ui::bytes(g.mem), mem_x, y, 116.0, ROW_H, T_BODY, 500, FG, Align::R);
+                    s.text(&label, x0 + 48.0, y, cpu_x - x0 - 60.0, ROW_H, T_BODY, 400, ink, Align::L);
+                    s.text(&format!("{:.1}%", g.cpu), cpu_x, y, 100.0, ROW_H, T_BODY, 400, if g.cpu >= 0.05 { ink } else { dim }, Align::R);
+                    s.text(&ui::bytes(g.mem), mem_x, y, 116.0, ROW_H, T_BODY, 400, ink, Align::R);
                     k.hits.add(id, x0, y + 2.0, w, ROW_H - 4.0);
                 }
             }
@@ -430,9 +435,8 @@ impl TaskMgr {
 
     fn render_performance(&mut self, s: &mut Surface, x0: f32, w: f32, h: f32) {
         let top = 22.0;
-        s.text("Performance", x0, top, 400.0, 40.0, ui::T_LARGE, 700, FG, Align::L);
         let up = unsafe { GetTickCount64() } / 1000;
-        s.text(&format!("Up for {}d {}h {}m  \u{00B7}  {} processes  \u{00B7}  {} threads", up / 86400, up / 3600 % 24, up / 60 % 60, self.procs, self.threads), x0, top + 40.0, w, 20.0, T_SMALL, 500, DIM, Align::L);
+        ui::bar(s, SIDE_W, x0 + w + 20.0, "Performance", &format!("Up for {}d {}h {}m  \u{00B7}  {} processes  \u{00B7}  {} threads", up / 86400, up / 3600 % 24, up / 60 % 60, self.procs, self.threads));
         let rise = self.kit.rise();
         self.kit.content_begin(s);
         // tiles
@@ -443,7 +447,7 @@ impl TaskMgr {
             ("Network", &self.net_hist, ui::ORANGE, format!("{}/s", ui::bytes(self.net_now as u64))),
         ];
         let tw = 220.0;
-        let mut ty = top + 82.0 + rise;
+        let mut ty = top + 40.0 + rise;
         for (i, (name, hist, c, val)) in tiles.iter().enumerate() {
             let id = H_TILE + i as u32;
             let sel = self.tile == i;
@@ -462,7 +466,7 @@ impl TaskMgr {
         let dx = x0 + tw + 24.0;
         let dw = w - tw - 24.0;
         let (name, hist, c, _) = &tiles[self.tile];
-        let gy = top + 82.0 + rise;
+        let gy = top + 40.0 + rise;
         let gh = (h - gy - 200.0).clamp(160.0, 360.0);
         s.text(name, dx, gy, dw, 30.0, ui::T_TITLE, 700, FG, Align::L);
         let right = match self.tile {
@@ -505,7 +509,8 @@ impl TaskMgr {
 
     fn render_startup(&mut self, s: &mut Surface, x0: f32, w: f32) {
         let top = 22.0;
-        let hh = self.kit.heading(s, "Startup Apps", "Apps that start when you sign in. Turning them off makes signing in faster and frees memory.", x0, top, w.min(680.0));
+        ui::bar(s, SIDE_W, x0 + w + 20.0, "Startup Apps", "");
+        let hh = 40.0 + s.text_block("Apps that start when you sign in. Turning them off makes signing in faster and frees memory.", x0 + 4.0, top + 40.0, w.min(680.0), T_SMALL, 400, DIM, true) + 12.0;
         let y = top + hh + self.kit.rise();
         self.kit.content_begin(s);
         ui::card(s, x0, y, w.min(680.0), 86.0);
@@ -560,7 +565,7 @@ impl App for TaskMgr {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        self.kit.sidebar(s, Kind::TaskManager, "Task Manager", &PAGES, &[], self.page, h, H_NAV);
+        self.kit.sidebar(s, &PAGES, &[], self.page, h, H_NAV);
         // live summary at the bottom of the sidebar
         let by = h - 120.0;
         for (i, (l, v, c)) in [("CPU", self.shown[0], ui::BLUE), ("Memory", self.shown[1], ui::PURPLE)].iter().enumerate() {
@@ -569,8 +574,8 @@ impl App for TaskMgr {
             s.text(&format!("{:.0}%", v * 100.0), 22.0, y, SIDE_W - 44.0, 18.0, T_SMALL, 600, FG, Align::R);
             ui::meter(s, 22.0, y + 22.0, SIDE_W - 44.0, 6.0, *v, *c);
         }
-        let x0 = SIDE_W + 28.0;
-        let cw = w - x0 - 28.0;
+        let x0 = SIDE_W + 20.0;
+        let cw = w - x0 - 20.0;
         match self.page {
             0 => self.render_processes(s, x0, cw, h),
             1 => self.render_performance(s, x0, cw, h),

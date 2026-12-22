@@ -2,8 +2,8 @@
 //! and a details panel with properties, enable or disable, and a hardware scan.
 use crate::appkit::{self, App, Spec, BG, LINE};
 use crate::ctx;
-use crate::gfx::{alpha, rgb, Align, Color, Surface, ACCENT, DIM, FG};
-use crate::icons::{self, Kind};
+use crate::gfx::{alpha, rgb, Align, Color, Surface, DIM, FG};
+use crate::icons::Kind;
 use crate::ui::{self, Input, Kit, T_BODY, T_SMALL};
 use std::collections::{BTreeMap, HashSet};
 use windows::core::{GUID, HSTRING, PCWSTR};
@@ -255,13 +255,11 @@ impl App for Devices {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let pad = 28.0;
+        let pad = 20.0;
         let dw = 320.0f32.min(w * 0.36);
         let lw = w - pad * 3.0 - dw;
         let x0 = pad;
         // header
-        icons::draw(s, Kind::Devices, x0, 24.0, 44.0);
-        s.text("Device Manager", x0 + 58.0, 22.0, 400.0, 30.0, ui::T_TITLE + 4.0, 700, FG, Align::L);
         let problems = self.list.iter().filter(|d| d.problem != 0 && !d.disabled()).count();
         let sub = if self.loading && self.list.is_empty() {
             "Looking for devices\u{2026}".to_string()
@@ -270,13 +268,13 @@ impl App for Devices {
         } else {
             format!("{} devices  \u{00B7}  all working", self.list.len())
         };
-        s.text(&sub, x0 + 58.0, 50.0, 400.0, 20.0, T_SMALL, 500, if problems > 0 { ui::ORANGE } else { DIM }, Align::L);
-        let bw = 170.0;
-        appkit::button(s, w - pad - bw, 30.0, bw, 32.0, "Scan for Changes", self.kit.hover == Some(H_SCAN), false, true);
-        self.kit.hits.add(H_SCAN, w - pad - bw, 30.0, bw, 32.0);
+        ui::bar(s, 0.0, w, "Device Manager", &sub);
+        let bw = 140.0;
+        appkit::button(s, w - 14.0 - bw, 11.0, bw, 30.0, "Scan for Changes", self.kit.hover == Some(H_SCAN), false, true);
+        self.kit.hits.add(H_SCAN, w - 14.0 - bw, 11.0, bw, 30.0);
 
         // toolbar
-        let ty = 90.0;
+        let ty = 58.0;
         let fw = 330.0f32.min(lw * 0.55);
         let opts = ["All", "Needs Attention", "Disabled"];
         let hover = self.kit.hover.filter(|h| (H_FILTER..H_FILTER + 3).contains(h)).map(|h| (h - H_FILTER) as usize);
@@ -284,12 +282,13 @@ impl App for Devices {
         for i in 0..3 {
             self.kit.hits.add(H_FILTER + i as u32, x0 + fw / 3.0 * i as f32, ty + 3.0, fw / 3.0, 30.0);
         }
-        let sw = (lw - fw - 12.0).min(280.0);
-        self.search.draw(s, x0 + lw - sw, ty, sw, 36.0, "Search devices", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, x0 + lw - sw, ty, sw, 36.0);
+        let sw = 220.0f32.min(w * 0.26);
+        let sx = w - 14.0 - bw - 10.0 - sw;
+        self.search.draw(s, sx, 12.0, sw, 28.0, "Search devices", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, sx, 12.0, sw, 28.0);
 
         // list
-        let ly = ty + 50.0;
+        let ly = ty + 42.0;
         let lh = h - ly - pad;
         self.kit.view_h = lh;
         s.clip(x0 - 4.0, ly, lw + 8.0, lh);
@@ -300,18 +299,17 @@ impl App for Devices {
         for (gi, (class, items)) in groups.iter().enumerate() {
             let hid = H_CLASS + gi as u32;
             let f = self.kit.fade(hid);
-            let rh = 46.0;
+            let rh = 36.0;
             if y + rh > ly - 10.0 && y < ly + lh {
                 ui::hover_row(s, x0, y, lw, rh, f);
                 let (g, c) = class_glyph(class);
-                s.rrect(x0 + 10.0, y + 9.0, 28.0, 28.0, 8.0, alpha(rgb(c), 0.22));
-                s.glyph(g, x0 + 10.0, y + 9.0, 28.0, 28.0, 14.0, rgb(c));
-                s.text(class, x0 + 50.0, y, lw - 160.0, rh, T_BODY, 600, FG, Align::L);
+                ui::tile(s, g, c, x0 + 12.0, y + 7.0, 22.0);
+                s.text(class, x0 + 46.0, y, lw - 160.0, rh, T_BODY, 500, FG, Align::L);
                 let bad = items.iter().filter(|i| self.list[**i].problem != 0 && !self.list[**i].disabled()).count();
                 if bad > 0 {
-                    s.rrect(x0 + lw - 92.0, y + 14.0, 22.0, 18.0, 9.0, ui::ORANGE);
+                    s.rrect(x0 + lw - 92.0, y + 9.0, 22.0, 18.0, 9.0, ui::ORANGE);
                     s.raw = true;
-                    s.text(&bad.to_string(), x0 + lw - 92.0, y + 14.0, 22.0, 18.0, 11.0, 700, rgb(0x1c1c1e), Align::C);
+                    s.text(&bad.to_string(), x0 + lw - 92.0, y + 9.0, 22.0, 18.0, 11.0, 700, rgb(0x1c1c1e), Align::C);
                     s.raw = false;
                 }
                 s.text(&items.len().to_string(), x0 + lw - 64.0, y, 30.0, rh, T_SMALL, 500, DIM, Align::R);
@@ -326,7 +324,7 @@ impl App for Devices {
             y += rh;
             let t = if searching { 1.0 } else { *self.grow.get(class).unwrap_or(&0.0) };
             if t > 0.001 {
-                let row = 36.0;
+                let row = 30.0;
                 let full = items.len() as f32 * row + 6.0;
                 let shown = full * t;
                 let top = y;
@@ -337,15 +335,16 @@ impl App for Devices {
                         let d = &self.list[*i];
                         let id = H_DEV + *i as u32;
                         let sel = self.sel == Some(*i);
+                        let mut ink = if d.disabled() { DIM } else { FG };
                         if sel {
-                            s.rrect(x0 + 30.0, ry + 2.0, lw - 30.0, row - 4.0, 8.0, alpha(ACCENT, 0.28));
+                            ink = ui::selected(s, x0 + 30.0, ry + 1.0, lw - 30.0, row - 2.0);
                         } else {
                             ui::hover_row(s, x0 + 30.0, ry + 2.0, lw - 30.0, row - 4.0, self.kit.fade(id));
                         }
                         s.line(x0 + 23.0, ry, x0 + 23.0, ry + row, alpha(FG, 0.08), 1.0);
                         let (_, sc) = d.status();
                         s.circle(x0 + 48.0, ry + row / 2.0, 3.5, sc);
-                        s.text(&d.name, x0 + 62.0, ry, lw - 100.0, row, T_BODY - 0.5, 400, if d.disabled() { DIM } else { FG }, Align::L);
+                        s.text(&d.name, x0 + 62.0, ry, lw - 100.0, row, T_BODY - 0.5, 400, ink, Align::L);
                         if d.problem != 0 && !d.disabled() {
                             s.glyph('\u{E7BA}', x0 + lw - 34.0, ry, 24.0, row, 12.0, ui::ORANGE);
                         }

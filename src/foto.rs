@@ -367,9 +367,9 @@ impl App for Viewer {
             if !self.files.is_empty() {
                 let name = self.files.get(self.idx).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let info = format!("{}   {} / {}   {} × {}", name, self.idx + 1, self.files.len(), self.orig.0, self.orig.1);
-                let tw = s.measure(&info, 12.0, 500).min(w - 40.0) + 24.0;
-                s.rrect(16.0, 14.0, tw, 30.0, 15.0, (0.0, 0.0, 0.0, 0.7));
-                s.text(&info, 28.0, 14.0, tw - 24.0, 30.0, 12.0, 500, FG, Align::L);
+                let tw = s.measure(&info, 12.0, 500).min(w - 130.0) + 24.0;
+                s.rrect(86.0, 11.0, tw, 30.0, 15.0, (0.0, 0.0, 0.0, 0.7));
+                s.text(&info, 98.0, 11.0, tw - 24.0, 30.0, 12.0, 500, FG, Align::L);
             }
             s.opacity = 1.0;
         }

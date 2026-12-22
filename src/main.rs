@@ -34,6 +34,7 @@ mod palette;
 mod panel;
 mod tray;
 mod popup;
+mod preview;
 mod switcher;
 mod shot;
 mod clock;

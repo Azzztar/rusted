@@ -341,7 +341,7 @@ impl Media {
         let k = appkit::k();
         let w = rc.right as f32 / k;
         let h = appkit::content_size(self.hwnd).1;
-        Some((SIDE_W + 20.0, 20.0, w - SIDE_W - 40.0, h - BAR_H - 40.0))
+        Some((SIDE_W + 20.0, appkit::BAR + 4.0, w - SIDE_W - 40.0, h - BAR_H - appkit::BAR - 24.0))
     }
 
     fn layout_video(&self) {
@@ -408,16 +408,16 @@ impl Media {
         s.circle(x0 + w * 0.3, h * 0.3, w * 0.35, (a.0, a.1, a.2, g * 0.6));
         s.circle(x0 + w * 0.75, h * 0.6, w * 0.3, (b.0, b.1, b.2, g * 0.6));
         s.raw = false;
-        let size = (h - BAR_H - 230.0).min(w * 0.5).clamp(140.0, 380.0);
+        let size = (h - BAR_H - 256.0).min(w * 0.5).clamp(140.0, 380.0);
         let pop = 0.94 + 0.06 * self.art_in;
         let sz = size * pop;
         let ax = x0 + (w - sz) / 2.0;
-        let ay = 40.0 + (size - sz) / 2.0;
+        let ay = 64.0 + (size - sz) / 2.0;
         s.shadow(ax, ay, sz, sz, 22.0, 26.0, 0.5);
         s.opacity *= self.art_in.max(0.2);
         self.art(s, &t, ax, ay, sz, 22.0);
         s.opacity = self.kit.page_t();
-        let ty = 40.0 + size + 26.0;
+        let ty = 64.0 + size + 26.0;
         s.text(&t.title, x0 + 20.0, ty, w - 40.0, 32.0, ui::T_TITLE + 4.0, 700, FG, Align::C);
         s.text(&t.folder, x0 + 20.0, ty + 34.0, w - 40.0, 22.0, T_BODY, 500, DIM, Align::C);
         // level bars
@@ -443,14 +443,14 @@ impl Media {
         } else {
             format!("{} {}  \u{00B7}  Music, Videos and Downloads folders", items.len(), if self.page == 1 { "songs" } else { "videos" })
         };
-        s.text(title, x0, 22.0, 400.0, 40.0, ui::T_LARGE, 700, FG, Align::L);
-        s.text(&sub, x0, 62.0, w - 340.0, 20.0, T_SMALL, 500, DIM, Align::L);
-        let sw = 240.0;
-        self.search.draw(s, x0 + w - sw - 130.0, 28.0, sw, 34.0, "Search", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, x0 + w - sw - 130.0, 28.0, sw, 34.0);
-        appkit::button(s, x0 + w - 118.0, 30.0, 118.0, 30.0, "Add Folder\u{2026}", self.kit.hover == Some(H_ADDFOLDER), false, true);
-        self.kit.hits.add(H_ADDFOLDER, x0 + w - 118.0, 30.0, 118.0, 30.0);
-        let ly = 100.0;
+        let end = x0 + w + 28.0;
+        ui::bar(s, SIDE_W, end, title, &sub);
+        let sw = 200.0;
+        self.search.draw(s, end - sw - 142.0, 12.0, sw, 28.0, "Search", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, end - sw - 142.0, 12.0, sw, 28.0);
+        appkit::button(s, end - 132.0, 11.0, 118.0, 30.0, "Add Folder\u{2026}", self.kit.hover == Some(H_ADDFOLDER), false, true);
+        self.kit.hits.add(H_ADDFOLDER, end - 132.0, 11.0, 118.0, 30.0);
+        let ly = 60.0;
         let lh = h - BAR_H - ly - 8.0;
         self.kit.view_h = lh;
         self.kit.content_h = items.len() as f32 * ROW_H + 20.0;
@@ -503,11 +503,10 @@ impl Media {
     }
 
     fn render_queue(&mut self, s: &mut Surface, x0: f32, w: f32, h: f32) {
-        s.text("Queue", x0, 22.0, 400.0, 40.0, ui::T_LARGE, 700, FG, Align::L);
         let left: f64 = 0.0;
         let _ = left;
-        s.text(&format!("{} items", self.queue.len()), x0, 62.0, 400.0, 20.0, T_SMALL, 500, DIM, Align::L);
-        let ly = 100.0;
+        ui::bar(s, SIDE_W, x0 + w + 28.0, "Queue", &format!("{} items", self.queue.len()));
+        let ly = 60.0;
         let lh = h - BAR_H - ly - 8.0;
         self.kit.view_h = lh;
         self.kit.content_h = self.queue.len() as f32 * ROW_H + 20.0;
@@ -636,7 +635,7 @@ impl App for Media {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        self.kit.sidebar(s, Kind::Media, "Media Player", &PAGES, &[3], self.page, h, H_NAV);
+        self.kit.sidebar(s, &PAGES, &[3], self.page, h, H_NAV);
         let x0 = SIDE_W + 28.0;
         let cw = w - x0 - 28.0;
         match self.page {

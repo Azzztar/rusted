@@ -1,9 +1,9 @@
 //! Registry Editor: keys on the left, values on the right. Values can be added, changed, renamed and
 //! deleted where this account may write; the rest needs the Windows editor with administrator rights.
-use crate::appkit::{self, App, Spec, BG, LINE, SIDEBAR};
+use crate::appkit::{self, App, Spec, BG};
 use crate::clip;
 use crate::ctx;
-use crate::gfx::{alpha, Align, Surface, ACCENT, DIM, FG};
+use crate::gfx::{alpha, Align, Surface, DIM, FG};
 use crate::icons::Kind;
 use crate::menu::{self, Entry};
 use crate::popup;
@@ -463,11 +463,12 @@ impl App for Registry {
         let r = self.row();
         let full = self.full(&r);
         let hov = self.kit.hover;
-        let bw = w - 24.0 - 128.0 - 84.0 - 40.0 - 24.0;
-        s.rrect(12.0, 10.0, bw, 32.0, 10.0, alpha(FG, 0.07 + 0.05 * self.kit.fade(H_GO)));
-        s.text(&full, 26.0, 10.0, bw - 28.0, 32.0, 13.0, 400, FG, Align::L);
-        self.kit.hits.add(H_GO, 12.0, 10.0, bw, 32.0);
-        let mut x = 12.0 + bw + 8.0;
+        let left = TREE_W + 12.0;
+        let bw = w - left - 14.0 - 128.0 - 84.0 - 40.0 - 8.0;
+        s.rrect(left, 11.0, bw, 30.0, 15.0, alpha(FG, 0.07 + 0.05 * self.kit.fade(H_GO)));
+        s.text(&full, left + 14.0, 10.0, bw - 28.0, 32.0, 13.0, 400, FG, Align::L);
+        self.kit.hits.add(H_GO, left, 10.0, bw, 32.0);
+        let mut x = left + bw + 8.0;
         appkit::icon_button(s, x, 10.0, 32.0, '\u{E72C}', hov == Some(H_RELOAD), true);
         self.kit.hits.add(H_RELOAD, x, 10.0, 32.0, 32.0);
         x += 40.0;
@@ -476,16 +477,15 @@ impl App for Registry {
         x += 84.0;
         appkit::button(s, x, 10.0, 128.0, 32.0, "Windows Editor", hov == Some(H_NATIVE), false, true);
         self.kit.hits.add(H_NATIVE, x, 10.0, 128.0, 32.0);
-        s.line(0.0, TOP - 0.5, w, TOP - 0.5, LINE, 1.0);
         // tree
         let th = h - TOP;
-        s.rrect(0.0, TOP, TREE_W, th, 0.0, SIDEBAR);
+        ui::side(s, TREE_W, h);
         s.clip(0.0, TOP, TREE_W, th);
         let max = (self.rows.len() as f32 * ROW + 16.0 - th).max(0.0);
         self.tree.1 = self.tree.1.clamp(0.0, max);
         let from = (self.tree.0 / ROW).floor().max(0.0) as usize;
         for i in from..self.rows.len() {
-            let y = TOP + 8.0 - self.tree.0 + i as f32 * ROW;
+            let y = TOP + 4.0 - self.tree.0 + i as f32 * ROW;
             if y > h {
                 break;
             }
@@ -495,16 +495,18 @@ impl App for Registry {
             let r = &self.rows[i];
             let id = H_TREE + i as u32;
             let x = 8.0 + r.depth as f32 * 16.0;
+            let (mut ink, mut dim) = (FG, DIM);
             if i == self.sel {
-                s.rrect(6.0, y + 1.0, TREE_W - 12.0, ROW - 2.0, 7.0, alpha(ACCENT, 0.32));
+                ink = ui::selected(s, 8.0, y + 1.0, TREE_W - 16.0, ROW - 2.0);
+                dim = ink;
             } else {
                 ui::hover_row(s, 6.0, y + 1.0, TREE_W - 12.0, ROW - 2.0, self.kit.fade(id));
             }
             if r.kids {
-                s.glyph(if r.open { '\u{E70D}' } else { '\u{E76C}' }, x, y, 18.0, ROW, 8.5, DIM);
+                s.glyph(if r.open { '\u{E70D}' } else { '\u{E76C}' }, x + 2.0, y, 18.0, ROW, 8.5, dim);
             }
-            s.glyph(if r.depth == 0 { '\u{E7F8}' } else { '\u{E8B7}' }, x + 18.0, y, 20.0, ROW, 13.0, if r.depth == 0 { ui::BLUE } else { crate::gfx::rgb(0xffc83d) });
-            s.text(&r.name, x + 42.0, y, TREE_W - x - 54.0, ROW, 12.5, if r.depth == 0 { 600 } else { 400 }, FG, Align::L);
+            s.glyph(if r.depth == 0 { '\u{E7F8}' } else { '\u{E8B7}' }, x + 18.0, y, 20.0, ROW, 13.0, if i == self.sel { ink } else if r.depth == 0 { ui::BLUE } else { crate::gfx::rgb(0xffc83d) });
+            s.text(&r.name, x + 42.0, y, TREE_W - x - 54.0, ROW, 12.5, if r.depth == 0 { 500 } else { 400 }, ink, Align::L);
             self.kit.hits.add(id, 0.0, y.max(TOP), TREE_W, ROW);
         }
         s.unclip();
@@ -512,7 +514,6 @@ impl App for Registry {
             let t = th * th / (max + th);
             s.rrect(TREE_W - 8.0, TOP + 2.0 + (th - t - 4.0) * self.tree.0 / max, 4.0, t.max(24.0), 2.0, alpha(FG, 0.2));
         }
-        s.line(TREE_W - 0.5, TOP, TREE_W - 0.5, h, LINE, 1.0);
         // values
         let x = TREE_W + 12.0;
         let cw = w - x - 14.0;
@@ -533,17 +534,22 @@ impl App for Registry {
                 continue;
             }
             let id = H_VAL + i as u32;
+            let (mut ink, mut dim) = (FG, DIM);
             if self.pick == Some(i) {
-                s.rrect(x, y + 1.0, cw, 30.0, 8.0, alpha(ACCENT, 0.28));
+                ink = ui::selected(s, x, y + 1.0, cw, 30.0);
+                dim = ink;
             } else {
+                if i % 2 == 1 {
+                    s.rrect(x, y + 1.0, cw, 30.0, 7.0, alpha(FG, 0.03));
+                }
                 ui::hover_row(s, x, y + 1.0, cw, 30.0, self.kit.fade(id));
             }
             let str = matches!(v.ty, 1 | 2 | 7);
             s.glyph(if str { '\u{E8D2}' } else { '\u{E8EF}' }, x + 8.0, y, 24.0, 32.0, 13.0, if str { ui::ORANGE } else { ui::TEAL });
-            s.text(if v.name.is_empty() { "(Default)" } else { &v.name }, x + 38.0, y, nw - 30.0, 32.0, 12.5, 500, FG, Align::L);
-            s.text(type_name(v.ty), x + nw + 14.0, y, tw, 32.0, 12.0, 400, DIM, Align::L);
+            s.text(if v.name.is_empty() { "(Default)" } else { &v.name }, x + 38.0, y, nw - 30.0, 32.0, 12.5, 400, ink, Align::L);
+            s.text(type_name(v.ty), x + nw + 14.0, y, tw, 32.0, 12.0, 400, dim, Align::L);
             let t: String = shown(v).chars().take(240).collect();
-            s.text(&t, x + nw + tw + 20.0, y, cw - nw - tw - 30.0, 32.0, 12.5, 400, FG, Align::L);
+            s.text(&t, x + nw + tw + 20.0, y, cw - nw - tw - 30.0, 32.0, 12.5, 400, ink, Align::L);
             self.kit.hits.add(id, x, y.max(ly), cw, 32.0);
         }
         s.unclip();

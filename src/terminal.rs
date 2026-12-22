@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_OUT: u32 = WM_APP + 70;
 const WM_GONE: u32 = WM_APP + 71;
-const TABS: f32 = 36.0;
+const TABS: f32 = appkit::BAR;
 const PAD: f32 = 10.0;
 const KEEP: usize = 8000;
 const H_NEW: u32 = 1;
@@ -872,28 +872,28 @@ impl App for Terminal {
         // tabs
         s.rrect(0.0, 0.0, w, TABS, 0.0, appkit::BG);
         let n = self.tabs.len().max(1) as f32;
-        let tw = ((w - 90.0) / n).min(210.0);
+        let tw = ((w - 90.0 - 82.0) / n).min(210.0);
         for (i, t) in self.tabs.iter().enumerate() {
-            let x = 8.0 + i as f32 * tw;
+            let x = 88.0 + i as f32 * tw;
             let (a, b) = (H_TAB + i as u32, H_CLOSE + i as u32);
             let on = i == self.cur;
             if on {
-                s.rrect(x, 3.0, tw - 4.0, 29.0, 8.0, alpha(FG, 0.12));
+                s.rrect(x, 11.0, tw - 4.0, 30.0, 15.0, alpha(FG, 0.12));
             } else {
-                s.rrect(x, 3.0, tw - 4.0, 29.0, 8.0, alpha(FG, 0.06 * self.kit.fade(a)));
+                s.rrect(x, 11.0, tw - 4.0, 30.0, 15.0, alpha(FG, 0.06 * self.kit.fade(a)));
             }
-            s.text(&Self::label(t), x + 12.0, 3.0, tw - 44.0, 29.0, 12.5, if on { 600 } else { 400 }, if on { FG } else { DIM }, crate::gfx::Align::L);
-            self.kit.hits.add(a, x, 3.0, tw - 4.0, 29.0);
+            s.text(&Self::label(t), x + 12.0, 11.0, tw - 44.0, 29.0, 12.5, if on { 600 } else { 400 }, if on { FG } else { DIM }, crate::gfx::Align::L);
+            self.kit.hits.add(a, x, 11.0, tw - 4.0, 29.0);
             if tw > 70.0 {
-                s.glyph('\u{E8BB}', x + tw - 30.0, 5.0, 22.0, 25.0, 8.5, if self.kit.hover == Some(b) { FG } else { DIM });
-                self.kit.hits.add(b, x + tw - 30.0, 5.0, 22.0, 25.0);
+                s.glyph('\u{E8BB}', x + tw - 30.0, 13.0, 22.0, 25.0, 8.5, if self.kit.hover == Some(b) { FG } else { DIM });
+                self.kit.hits.add(b, x + tw - 30.0, 13.0, 22.0, 25.0);
             }
         }
-        let x = 10.0 + n * tw;
-        appkit::icon_button(s, x, 4.0, 27.0, '\u{E710}', self.kit.hover == Some(H_NEW), true);
-        appkit::icon_button(s, x + 29.0, 4.0, 27.0, '\u{E70D}', self.kit.hover == Some(H_PICK), true);
-        self.kit.hits.add(H_NEW, x, 4.0, 27.0, 27.0);
-        self.kit.hits.add(H_PICK, x + 29.0, 4.0, 27.0, 27.0);
+        let x = 90.0 + n * tw;
+        appkit::icon_button(s, x, 12.5, 27.0, '\u{E710}', self.kit.hover == Some(H_NEW), true);
+        appkit::icon_button(s, x + 29.0, 12.5, 27.0, '\u{E70D}', self.kit.hover == Some(H_PICK), true);
+        self.kit.hits.add(H_NEW, x, 12.5, 27.0, 27.0);
+        self.kit.hits.add(H_PICK, x + 29.0, 12.5, 27.0, 27.0);
         // text
         let Some(t) = self.tabs.get(self.cur) else { return };
         let (cw, ch) = self.cell;

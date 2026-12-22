@@ -3,7 +3,7 @@
 use crate::appkit::{self, App, Spec, BG};
 use crate::ctx;
 use crate::gfx::{alpha, Align, Color, Surface, ACCENT, DIM, FG};
-use crate::icons::{self, Kind};
+use crate::icons::Kind;
 use crate::ui::{self, Kit, T_BODY, T_SMALL};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -127,20 +127,18 @@ impl App for Disks {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let pad = 26.0;
+        let pad = 20.0;
         let cw = w - pad * 2.0;
         let hov = self.kit.hover;
-        icons::draw(s, Kind::Disks, pad, 20.0, 44.0);
-        s.text("Disk Management", pad + 58.0, 18.0, 300.0, 30.0, 24.0, 700, FG, Align::L);
-        s.text(&if self.loading { "Reading the disks\u{2026}".into() } else { format!("{} {}", self.list.len(), if self.list.len() == 1 { "disk" } else { "disks" }) }, pad + 58.0, 46.0, 300.0, 20.0, T_SMALL, 500, DIM, Align::L);
-        let mut x = w - pad;
+        ui::bar(s, 0.0, w, "Disk Management", &if self.loading { "Reading the disks\u{2026}".into() } else { format!("{} {}", self.list.len(), if self.list.len() == 1 { "disk" } else { "disks" }) });
+        let mut x = w - 14.0;
         for (id, l, bw) in [(H_NATIVE, "Change Partitions\u{2026}", 164.0), (H_OPT, "Optimize\u{2026}", 100.0), (H_RELOAD, "Refresh", 86.0)] {
             x -= bw;
-            appkit::button(s, x, 26.0, bw, 32.0, l, hov == Some(id), false, id != H_RELOAD || !self.loading);
-            self.kit.hits.add(id, x, 26.0, bw, 32.0);
+            appkit::button(s, x, 11.0, bw, 30.0, l, hov == Some(id), false, id != H_RELOAD || !self.loading);
+            self.kit.hits.add(id, x, 11.0, bw, 30.0);
             x -= 8.0;
         }
-        let ly = 86.0;
+        let ly = 60.0;
         let dh = if self.sel.is_some() { 116.0 } else { 0.0 };
         self.kit.view_h = h - ly - dh - 10.0;
         s.clip(0.0, ly, w, self.kit.view_h);

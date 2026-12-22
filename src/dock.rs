@@ -233,7 +233,7 @@ pub fn icon_of(w: &wins::Win) -> String {
     ctx::apps().iter().find(|e| !file.is_empty() && e.id.to_lowercase().ends_with(&format!("\\{file}"))).map(|e| e.launch()).unwrap_or_else(|| w.exe.clone())
 }
 
-fn launch_of(id: &str) -> String {
+pub fn launch_of(id: &str) -> String {
     if let Some(k) = crate::icons::Kind::from_aumid(id) {
         return format!("rusted:{}", k.arg());
     }
@@ -757,15 +757,6 @@ impl Dock {
         moving
     }
 
-    fn plate_colors(&self) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
-        if self.look.style == "light" {
-            ((1.0, 1.0, 1.0, 0.96), (0.0, 0.0, 0.0, 0.10))
-        } else {
-            ((0.19, 0.19, 0.21, 0.92), (1.0, 1.0, 1.0, 0.11))
-        }
-    }
-
-
     pub fn render(&mut self) {
         if self.hidden || self.off || self.geom.2 == 0 {
             return;
@@ -795,7 +786,7 @@ impl Dock {
         let fg = self.fg;
         let press = self.press;
         let mouse = self.mouse;
-        let (plate, plate_line) = self.plate_colors();
+        let (plate, plate_line) = plate(self.look.style == "light");
         let light = self.look.style == "light";
         let ink = move |a: f32| if light { (0.08, 0.08, 0.09, a) } else { (1.0, 1.0, 1.0, a) };
         let mut rects = Vec::new();
@@ -808,38 +799,7 @@ impl Dock {
                 return;
             }
             let r = l.radius;
-            s.raw = true;
-            match l.style.as_str() {
-                "none" => {}
-                "clear" => {
-                    s.shadow(bx, by, bw, bh, r, 8.0, 0.12);
-                    s.rrect(bx, by, bw, bh, r, (1.0, 1.0, 1.0, 0.06 * l.opacity.max(0.3) + 0.02));
-                }
-                "solid" => {
-                    s.shadow(bx, by, bw, bh, r, 10.0, 0.40);
-                    s.rrect(bx, by, bw, bh, r, (0.035, 0.035, 0.04, l.opacity.max(0.05)));
-                }
-                "accent" => {
-                    let a = accent();
-                    s.shadow(bx, by, bw, bh, r, 10.0, 0.3);
-                    s.rrect(bx, by, bw, bh, r, (a.0 * 0.5, a.1 * 0.5, a.2 * 0.5, l.opacity));
-                }
-                "light" => {
-                    s.shadow(bx, by, bw, bh, r, 10.0, 0.25);
-                    s.rrect(bx, by, bw, bh, r, (0.96, 0.96, 0.97, l.opacity));
-                }
-                _ => {
-                    // frosted: tinted body with a soft sheen along the top
-                    s.shadow(bx, by, bw, bh, r, 12.0, 0.38);
-                    s.rrect(bx, by, bw, bh, r, (0.09, 0.09, 0.11, l.opacity));
-                    s.grad(bx, by, bw, bh * 0.55, r, (1.0, 1.0, 1.0, 0.07 * l.opacity), (1.0, 1.0, 1.0, 0.0));
-                }
-            }
-            if l.border && l.style != "none" {
-                let c = if l.style == "light" { (0.0, 0.0, 0.0, 0.10) } else { (1.0, 1.0, 1.0, 0.14) };
-                s.rrect_line(bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, (r - 0.5).max(0.0), c, 1.0);
-            }
-            s.raw = false;
+            body(s, &l.style, bx, by, bw, bh, r, l.opacity, l.border);
 
             let mut u = start;
             for (i, it) in self.items.iter().enumerate() {
@@ -1252,7 +1212,52 @@ fn topmost(list: &[HWND]) -> HWND {
 }
 
 /// Launchpad icon: dark tile with a colored 3 x 3 grid
-fn launchpad_icon(s: &mut Surface, x: f32, y: f32, size: f32) {
+/// Plate behind an icon, and its outline
+pub fn plate(light: bool) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+    if light {
+        ((1.0, 1.0, 1.0, 0.96), (0.0, 0.0, 0.0, 0.10))
+    } else {
+        ((0.19, 0.19, 0.21, 0.92), (1.0, 1.0, 1.0, 0.11))
+    }
+}
+
+/// Background of the Dock in one of its styles
+pub fn body(s: &mut Surface, style: &str, bx: f32, by: f32, bw: f32, bh: f32, r: f32, opacity: f32, border: bool) {
+    s.raw = true;
+    match style {
+        "none" => {}
+        "clear" => {
+            s.shadow(bx, by, bw, bh, r, 8.0, 0.12);
+            s.rrect(bx, by, bw, bh, r, (1.0, 1.0, 1.0, 0.06 * opacity.max(0.3) + 0.02));
+        }
+        "solid" => {
+            s.shadow(bx, by, bw, bh, r, 10.0, 0.40);
+            s.rrect(bx, by, bw, bh, r, (0.035, 0.035, 0.04, opacity.max(0.05)));
+        }
+        "accent" => {
+            let a = accent();
+            s.shadow(bx, by, bw, bh, r, 10.0, 0.3);
+            s.rrect(bx, by, bw, bh, r, (a.0 * 0.5, a.1 * 0.5, a.2 * 0.5, opacity));
+        }
+        "light" => {
+            s.shadow(bx, by, bw, bh, r, 10.0, 0.25);
+            s.rrect(bx, by, bw, bh, r, (0.96, 0.96, 0.97, opacity));
+        }
+        _ => {
+            // frosted: tinted body with a soft sheen along the top
+            s.shadow(bx, by, bw, bh, r, 12.0, 0.38);
+            s.rrect(bx, by, bw, bh, r, (0.09, 0.09, 0.11, opacity));
+            s.grad(bx, by, bw, bh * 0.55, r, (1.0, 1.0, 1.0, 0.07 * opacity), (1.0, 1.0, 1.0, 0.0));
+        }
+    }
+    if border && style != "none" {
+        let c = if style == "light" { (0.0, 0.0, 0.0, 0.10) } else { (1.0, 1.0, 1.0, 0.14) };
+        s.rrect_line(bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, (r - 0.5).max(0.0), c, 1.0);
+    }
+    s.raw = false;
+}
+
+pub fn launchpad_icon(s: &mut Surface, x: f32, y: f32, size: f32) {
     s.raw = true;
     let m = size * 0.06;
     s.rrect(x + m, y + m, size - m * 2.0, size - m * 2.0, size * 0.23, rgb(0x2c2c2e));
@@ -1281,7 +1286,7 @@ fn fixed_w(k: Kind) -> Option<f32> {
 }
 
 /// Start tile: blue rounded square with the four-pane Windows logo
-fn start_icon(s: &mut Surface, x: f32, y: f32, size: f32) {
+pub fn start_icon(s: &mut Surface, x: f32, y: f32, size: f32) {
     s.raw = true;
     let m = size * 0.04;
     s.grad(x + m, y + m, size - m * 2.0, size - m * 2.0, size * 0.24, (0.16, 0.56, 1.0, 1.0), (0.0, 0.33, 0.80, 1.0));

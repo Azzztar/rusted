@@ -2,8 +2,8 @@
 //! Tiles open the matching Rusted app when there is one, otherwise the Windows tool itself.
 use crate::appkit::{self, App, Spec, BG};
 use crate::ctx;
-use crate::gfx::{alpha, rgb, Align, Surface, DIM, FG};
-use crate::icons::{self, Kind};
+use crate::gfx::{alpha, Align, Surface, DIM, FG};
+use crate::icons::Kind;
 use crate::ui::{self, Input, Kit, T_BODY, T_SMALL};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -152,25 +152,20 @@ impl App for Control {
     fn render(&mut self, s: &mut Surface, w: f32, h: f32) {
         self.kit.hits.clear();
         s.rrect(0.0, 0.0, w, h, 0.0, BG);
-        let pad = 40.0;
+        let pad = 24.0;
         let cw = (w - pad * 2.0).min(1120.0);
         let x0 = (w - cw) / 2.0;
         self.kit.view_h = h;
-        let mut y = 26.0 - self.kit.scroll;
-        // header
-        icons::draw(s, Kind::Control, x0, y + 2.0, 44.0);
-        s.text("Control Panel", x0 + 58.0, y, 400.0, 30.0, ui::T_TITLE + 4.0, 700, FG, Align::L);
-        s.text("Every Windows tool in one place", x0 + 58.0, y + 28.0, 400.0, 20.0, T_SMALL, 400, DIM, Align::L);
-        let sw = 300.0f32.min(cw * 0.45);
-        self.search.draw(s, x0 + cw - sw, y + 6.0, sw, 36.0, "Search Control Panel", self.kit.fade(H_SEARCH));
-        self.kit.hits.add(H_SEARCH, x0 + cw - sw, y + 6.0, sw, 36.0);
-        y += 76.0 + self.kit.rise();
+        let mut y = appkit::BAR + 10.0 - self.kit.scroll;
+        s.clip(0.0, appkit::BAR, w, h);
+        self.kit.hits.floor = appkit::BAR;
+        y += self.kit.rise();
 
         let gap = 12.0;
         let cols = ((cw + gap) / (250.0 + gap)).floor().max(1.0) as usize;
         self.cols = cols;
         let tw = (cw - gap * (cols - 1) as f32) / cols as f32;
-        let th = 74.0;
+        let th = 60.0;
         let q = self.search.text.to_lowercase();
         let mut any = false;
         self.kit.content_begin(s);
@@ -197,20 +192,11 @@ impl App for Control {
                 }
                 let id = H_TILE + idx;
                 let f = self.kit.fade(id);
-                // hover: tile lifts slightly and brightens
-                let lift = f * 2.0;
-                if f > 0.01 {
-                    s.shadow(cx, cy - lift, tw, th, 14.0, 10.0, 0.25 * f);
-                }
-                s.rrect(cx, cy - lift, tw, th, 14.0, alpha(FG, 0.045 + 0.05 * f));
-                s.rrect_line(cx + 0.5, cy - lift + 0.5, tw - 1.0, th - 1.0, 13.5, alpha(FG, 0.05 + 0.06 * f), 1.0);
-                let c = rgb(tool.color);
-                s.raw = true;
-                s.grad(cx + 14.0, cy - lift + 15.0, 44.0, 44.0, 12.0, (c.0 * 0.9 + 0.1, c.1 * 0.9 + 0.1, c.2 * 0.9 + 0.1, 1.0), (c.0 * 0.6, c.1 * 0.6, c.2 * 0.6, 1.0));
-                s.glyph(tool.glyph, cx + 14.0, cy - lift + 15.0, 44.0, 44.0, 19.0, rgb(0xffffff));
-                s.raw = false;
-                s.text(tool.name, cx + 70.0, cy - lift + 16.0, tw - 84.0, 20.0, T_BODY, 600, FG, Align::L);
-                s.text(tool.desc, cx + 70.0, cy - lift + 38.0, tw - 84.0, 18.0, T_SMALL, 400, DIM, Align::L);
+                let lift = 0.0;
+                s.rrect(cx, cy, tw, th, 11.0, alpha(FG, 0.05 + 0.04 * f));
+                ui::tile(s, tool.glyph, tool.color, cx + 14.0, cy + 12.0, 36.0);
+                s.text(tool.name, cx + 62.0, cy - lift + 10.0, tw - 74.0, 20.0, T_BODY, 600, FG, Align::L);
+                s.text(tool.desc, cx + 62.0, cy - lift + 31.0, tw - 74.0, 18.0, T_SMALL, 400, DIM, Align::L);
                 if let Run::Native(_) | Run::Cmd(..) = tool.run {
                     s.glyph('\u{E8A7}', cx + tw - 26.0, cy - lift + 8.0, 18.0, 18.0, 9.0, alpha(DIM, 0.6 * f));
                 }
@@ -224,7 +210,14 @@ impl App for Control {
         }
         self.kit.content_end(s);
         self.kit.content_h = y + self.kit.scroll + 30.0;
-        self.kit.scrollbar(s, w - 8.0, 0.0, h);
+        s.unclip();
+        self.kit.scrollbar(s, w - 8.0, appkit::BAR, h - appkit::BAR);
+        self.kit.hits.floor = 0.0;
+        ui::bar(s, 0.0, w, "Control Panel", "");
+        let sw = 240.0f32.min(w * 0.4);
+        self.search.draw(s, w - 14.0 - sw, 12.0, sw, 28.0, "Search", self.kit.fade(H_SEARCH));
+        self.kit.hits.add(H_SEARCH, w - 14.0 - sw, 12.0, sw, 28.0);
+        ui::bar_edge(s, 0.0, w, self.kit.scroll);
     }
 
     fn tick(&mut self) -> bool {
