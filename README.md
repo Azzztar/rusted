@@ -7,9 +7,8 @@
 **A lightweight, macOS-style desktop and app suite for Windows 11.**<br>
 Written in Rust with Win32 and Direct2D. No WebView, no Electron, one small `rusted.exe`.
 
-[![Download](https://img.shields.io/badge/Download_for_Windows-1.3.4-0a84ff?style=for-the-badge)](https://github.com/Azzztar/rusted/releases/download/v1.3.4/RustedSetup-1.3.4.exe)
+[![Download](https://img.shields.io/github/v/release/Azzztar/rusted?style=for-the-badge&label=Download%20for%20Windows&color=0a84ff)](https://github.com/Azzztar/rusted/releases/latest/download/RustedSetup.exe)
 
-[![Release](https://img.shields.io/github/v/release/Azzztar/rusted?label=release)](https://github.com/Azzztar/rusted/releases/latest)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
 ![Rust](https://img.shields.io/badge/Rust-2021-b7410e)
 
@@ -19,7 +18,7 @@ Written in Rust with Win32 and Direct2D. No WebView, no Electron, one small `rus
 
 ## Download
 
-1. Download **[RustedSetup-1.3.4.exe](https://github.com/Azzztar/rusted/releases/download/v1.3.4/RustedSetup-1.3.4.exe)** (1.2 MB), or pick a version on the [Releases page](https://github.com/Azzztar/rusted/releases).
+1. Download **[RustedSetup.exe](https://github.com/Azzztar/rusted/releases/latest/download/RustedSetup.exe)** (always the latest version), or pick another one on the [Releases page](https://github.com/Azzztar/rusted/releases).
 2. Run it. It installs for your account only and needs no administrator rights.
 3. Rusted starts, and starts again each time you sign in. You can turn that off in Rusted Settings.
 
