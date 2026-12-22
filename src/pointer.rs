@@ -267,25 +267,71 @@ fn ball(p: P, c: P, r: f32, turn: f32, px: f32, out: &mut Color) {
     over(out, (1.0, 1.0, 1.0, 0.42), (1.0 - hd).clamp(0.0, 1.0));
 }
 
+/// Longer side of the visible part of the Windows pointer at its normal size, on the 32 x 32 grid.
+/// Measured from the pointers in C:\\Windows\\Cursors and user32.dll.
+fn windows_size(shape: Shape, dot: bool) -> f32 {
+    match shape {
+        // as wide as the Windows arrow
+        Shape::Arrow | Shape::Busy if dot => 12.0,
+        Shape::Arrow | Shape::Busy => 18.0,
+        Shape::Hand => 21.3,
+        Shape::Beam | Shape::Nwse | Shape::Nesw => 16.7,
+        Shape::Cross => 19.3,
+        Shape::We | Shape::Ns | Shape::All => 23.3,
+        Shape::No => 16.0,
+        Shape::Up => 18.7,
+        Shape::Help => 22.0,
+        Shape::Wait => 20.0,
+    }
+}
+
+/// Smallest distance to a group of parts
+fn field(v: &[Prim], p: P) -> f32 {
+    v.iter().map(|q| dist(q, p)).fold(f32::MAX, f32::min)
+}
+
+/// How much smaller than drawn a shape has to be, with its outline, to match the Windows one
+fn fit(fill: &[Prim], out: f32, want: f32) -> f32 {
+    const STEP: f32 = 0.4;
+    let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+    for y in 0..100 {
+        for x in 0..100 {
+            let p = (x as f32 * STEP - 4.0, y as f32 * STEP - 4.0);
+            if field(fill, p) <= out {
+                lo = (lo.0.min(p.0), lo.1.min(p.1));
+                hi = (hi.0.max(p.0), hi.1.max(p.1));
+            }
+        }
+    }
+    ((hi.0 - lo.0).max(hi.1 - lo.1) + STEP) / want
+}
+
 /// Pixels (straight alpha, RGBA floats) and the hot spot in pixels
 fn raster(shape: Shape, style: &str, n: u32, turn: f32) -> (Vec<Color>, (u32, u32)) {
-    let l = look(style);
+    let mut l = look(style);
     let (fill, ink, hot) = parts(shape, &l);
     let px = 32.0 / n as f32;
-    // thick outlines need room: the shape becomes a little smaller
-    let z = 1.0 + (l.round + l.lw - 2.3).max(0.0) * 0.09;
+    let want = windows_size(shape, l.dot);
+    let mut z = if shape == Shape::Wait { 1.0 } else { fit(&fill, l.round + l.lw, want) };
+    if l.grid > 0.0 && shape != Shape::Wait {
+        // squares of whole pixels, with an outline one square wide
+        l.grid = (l.grid / z / px).round().max(1.0) * px * z;
+        l.lw = l.grid;
+        let was = z;
+        z = fit(&fill, l.round + l.lw, want);
+        l.grid *= z / was;
+    }
     let shadow = cfg::b("pointer_shadow") && l.glow.is_none();
     let mut out = vec![(0.0, 0.0, 0.0, 0.0); (n * n) as usize];
-    let field = |v: &[Prim], p: P| v.iter().map(|q| dist(q, p)).fold(f32::MAX, f32::min);
     for y in 0..n {
         for x in 0..n {
             let mut p = (((x as f32 + 0.5) * px - 16.0) * z + 16.0, ((y as f32 + 0.5) * px - 16.0) * z + 16.0);
             let c = &mut out[(y * n + x) as usize];
             if shape == Shape::Wait {
-                ball(p, (16.0, 16.0), 9.5, turn, px, c);
+                ball(p, (16.0, 16.0), want / 2.0, turn, px, c);
                 continue;
             }
-            let mut aa = px;
+            let mut aa = px * z;
             if l.grid > 0.0 {
                 p = (((p.0 / l.grid).floor() + 0.5) * l.grid, ((p.1 / l.grid).floor() + 0.5) * l.grid);
                 aa = 0.01;
@@ -316,7 +362,7 @@ fn raster(shape: Shape, style: &str, n: u32, turn: f32) -> (Vec<Color>, (u32, u3
                 over(c, l.line, inside(field(&ink, p)) * 0.9);
             }
             if shape == Shape::Busy {
-                ball(((x as f32 + 0.5) * px, (y as f32 + 0.5) * px), (24.0, 23.0), 5.6, turn, px, c);
+                ball(((x as f32 + 0.5) * px, (y as f32 + 0.5) * px), (23.4, 21.6), 4.6, turn, px, c);
             }
         }
     }
@@ -394,7 +440,9 @@ fn load(name: &str, data: &[u8], n: u32) -> Option<HCURSOR> {
 }
 
 fn px_size(z: f32) -> u32 {
-    ((32.0 * ctx::scale() * z).round() as u32).clamp(24, 240)
+    // 32 unless a larger pointer is chosen in Windows
+    let base = crate::reg::dword(crate::reg::Root::Cu, "Control Panel\\Cursors", "CursorBaseSize").unwrap_or(32).clamp(32, 256) as f32;
+    ((base * ctx::scale() * z).round() as u32).clamp(24, 240)
 }
 
 struct State {
@@ -439,7 +487,7 @@ pub fn apply(force: bool) {
     let style = cfg::s("pointer_style");
     let z = cfg::f("pointer_size").clamp(1.0, 4.0);
     let ours = style != "windows";
-    let sig = if ours { format!("{style}|{z}|{}|{}|{}|{}|{}", cfg::s("pointer_fill"), cfg::s("pointer_line"), cfg::s("accent"), cfg::b("pointer_shadow"), ctx::scale()) } else { String::new() };
+    let sig = if ours { format!("{style}|{}|{}|{}|{}|{}|{}", px_size(z), cfg::s("pointer_fill"), cfg::s("pointer_line"), cfg::s("accent"), cfg::b("pointer_shadow"), ctx::scale()) } else { String::new() };
     let old = state(|s| std::mem::replace(&mut s.sig, sig.clone()));
     if old != sig || (force && ours) {
         if ours {
@@ -559,7 +607,9 @@ pub fn tick() -> bool {
     }
     CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     let style = cfg::s("pointer_style");
-    let n = px_size(cfg::f("pointer_size").clamp(1.0, 4.0) * big);
+    // the size setting is only for the pointers of Rusted
+    let own = if style == "windows" { 1.0 } else { cfg::f("pointer_size").clamp(1.0, 4.0) };
+    let n = px_size(own * big);
     let data = cur(Shape::Arrow, &style, n, 0.0);
     for id in [32512, 32513, 32649] {
         // the picture part of the file starts with the hot spot
@@ -588,6 +638,26 @@ mod tests {
                 assert!(hot.0 < 48 && hot.1 < 48);
                 // nothing solid is cut off at the border
                 assert!((0..48).all(|i| px[i].3 < 0.6 && px[47 * 48 + i].3 < 0.6 && px[i * 48].3 < 0.6 && px[i * 48 + 47].3 < 0.6), "{style} {shape:?} touches the border");
+            }
+        }
+    }
+
+    #[test]
+    fn normal_size_is_the_windows_size() {
+        for (style, _) in STYLES {
+            for (shape, _) in ALL.iter().filter(|a| a.0 != Shape::Busy) {
+                for n in [32u32, 48, 64] {
+                    let l = look(style);
+                    let (px, _) = raster(*shape, style, n, 0.0);
+                    // the shadow and the glow do not count
+                    let on = |x: u32, y: u32| px[(y * n + x) as usize].3 > if l.glow.is_some() { 0.8 } else { 0.5 };
+                    let xs: Vec<u32> = (0..n).filter(|x| (0..n).any(|y| on(*x, y))).collect();
+                    let ys: Vec<u32> = (0..n).filter(|y| (0..n).any(|x| on(x, *y))).collect();
+                    let side = (xs[xs.len() - 1] - xs[0] + 1).max(ys[ys.len() - 1] - ys[0] + 1) as f32;
+                    let want = windows_size(*shape, l.dot) * n as f32 / 32.0;
+                    let slack = if l.grid > 0.0 || l.glow.is_some() { 4.5 } else { 2.0 };
+                    assert!((side - want).abs() <= slack * n as f32 / 48.0 + 0.5, "{style} {shape:?} {n}: {side} instead of {want}");
+                }
             }
         }
     }

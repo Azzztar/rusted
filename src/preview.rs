@@ -403,7 +403,7 @@ fn pointers(s: &mut Surface, x: f32, y: f32, w: f32, h: f32) {
     s.clip(x + w * 4.0 / 7.0, y, w * 3.0 / 7.0, h);
     s.rrect(x, y, w, h, 14.0, rgb(0x23262d));
     s.unclip();
-    let size = (32.0 * cfg::f("pointer_size").clamp(1.0, 4.0)).min(74.0);
+    let size = (32.0 * cfg::f("pointer_size").clamp(1.0, 4.0)).min(100.0);
     let cw = w / 7.0;
     for (i, sh) in [Arrow, Hand, Beam, Busy, Wait, Cross, Help, Ns, We, Nwse, Nesw, All, No, Up].iter().enumerate() {
         pointer(s, *sh, &style, x + cw * ((i % 7) as f32 + 0.5), y + h * if i < 7 { 0.28 } else { 0.72 }, size);
@@ -462,8 +462,8 @@ pub fn choice(s: &mut Surface, key: &str, val: &str, x: f32, y: f32, w: f32, h: 
                     s.rrect(x + w * 0.5 + dx + g / 2.0, y + h / 2.0 + dy + g / 2.0, q, q, 1.0, rgb(0x0a6cd6));
                 }
             } else {
-                pointer(s, Shape::Arrow, val, x + w * 0.33, y + h / 2.0, 44.0);
-                pointer(s, Shape::Hand, val, x + w * 0.67, y + h / 2.0, 44.0);
+                pointer(s, Shape::Arrow, val, x + w * 0.33, y + h / 2.0, 62.0);
+                pointer(s, Shape::Hand, val, x + w * 0.67, y + h / 2.0, 62.0);
             }
         }
         "anim_minimize" => {
