@@ -1,0 +1,28 @@
+#include <winver.h>
+1 ICON "rusted.ico"
+1 24 "rusted.manifest"
+1 VERSIONINFO
+FILEVERSION 1,3,4,0
+PRODUCTVERSION 1,3,4,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Attar"
+      VALUE "FileDescription", "Rusted"
+      VALUE "FileVersion", "1.3.4"
+      VALUE "InternalName", "rusted"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Attar"
+      VALUE "OriginalFilename", "rusted.exe"
+      VALUE "ProductName", "Rusted"
+      VALUE "ProductVersion", "1.3.4"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
