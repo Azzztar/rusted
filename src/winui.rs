@@ -73,7 +73,8 @@ fn give_back(only: impl Fn(HWND) -> bool) {
         if !only(h) {
             return true;
         }
-        if unsafe { IsWindow(Some(h)) }.as_bool() {
+        // Windows shows Quick Settings itself when it opens; shown from here it would stay on the screen
+        if unsafe { IsWindow(Some(h)) }.as_bool() && what(h) != Some(Ui::Control) {
             unsafe {
                 let _ = ShowWindowAsync(h, SW_SHOWNA);
             }
@@ -109,7 +110,7 @@ pub fn front(h: HWND) -> Option<Ui> {
     }
     let u = what(h).filter(|u| *u != Ui::Banner)?;
     if u == Ui::Control && ticks() < ALLOW.load(Ordering::Relaxed) {
-        give_back(|x| x == h);
+        HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).retain(|v| *v != h.0 as isize);
         return None;
     }
     hide(h);

@@ -16,6 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Desktop {
     hwnd: HWND,
     bmp: HBITMAP,
+    /// the picture before a change, a bitmap for mixing, and when the change began
+    old: HBITMAP,
+    mix: HBITMAP,
+    since: Option<std::time::Instant>,
     size: (i32, i32),
     k: f32,
     items: Vec<Item>,
@@ -42,7 +46,7 @@ const TH: f32 = 102.0;
 
 impl Desktop {
     pub fn new(hwnd: HWND) -> Self {
-        let mut d = Desktop { hwnd, bmp: HBITMAP::default(), size: (0, 0), k: ctx::scale(), items: Vec::new(), sel: Vec::new(), hover: None, press: None, last: None, tile: None, stamp: Vec::new() };
+        let mut d = Desktop { hwnd, bmp: HBITMAP::default(), old: HBITMAP::default(), mix: HBITMAP::default(), since: None, size: (0, 0), k: ctx::scale(), items: Vec::new(), sel: Vec::new(), hover: None, press: None, last: None, tile: None, stamp: Vec::new() };
         d.load();
         d.scan();
         unsafe { windows::Win32::UI::Shell::DragAcceptFiles(hwnd, true) };
@@ -74,8 +78,18 @@ impl Desktop {
         let (w, h) = (mon.right - mon.left, mon.bottom - mon.top);
         let pixels = background(w as u32, h as u32);
         unsafe {
+            self.settle();
             if !self.bmp.is_invalid() {
-                let _ = DeleteObject(self.bmp.into());
+                let mut b = BITMAP::default();
+                let same = self.size == (w, h) && GetObjectW(self.bmp.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as _)) > 0 && !b.bmBits.is_null() && std::slice::from_raw_parts(b.bmBits as *const u8, (w * h * 4) as usize) == pixels.as_slice();
+                if same {
+                    return;
+                }
+                if cfg::anim("anim_wallpaper") && self.size == (w, h) {
+                    self.old = self.bmp;
+                } else {
+                    let _ = DeleteObject(self.bmp.into());
+                }
                 self.bmp = HBITMAP::default();
             }
             let info = BITMAPINFO {
@@ -91,12 +105,41 @@ impl Desktop {
                 self.bmp = b;
                 self.size = (w, h);
             }
+            if !self.old.is_invalid() && !self.bmp.is_invalid() {
+                if let Ok(b) = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+                    self.mix = b;
+                    self.since = Some(std::time::Instant::now());
+                    ctx::animate();
+                }
+            }
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
         if self.k != ctx::scale() {
             self.k = ctx::scale();
             self.tile = None;
         }
+    }
+
+    /// The change of the background is over
+    fn settle(&mut self) {
+        self.since = None;
+        for b in [&mut self.old, &mut self.mix] {
+            if !b.is_invalid() {
+                unsafe {
+                    let _ = DeleteObject((*b).into());
+                }
+                *b = HBITMAP::default();
+            }
+        }
+    }
+
+    pub fn tick(&mut self) -> bool {
+        let Some(t) = self.since else { return false };
+        if t.elapsed().as_secs_f32() >= cfg::dur(0.7) {
+            self.settle();
+        }
+        self.redraw();
+        self.since.is_some()
     }
 
     fn folder() -> std::path::PathBuf {
@@ -211,7 +254,18 @@ impl Desktop {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(self.hwnd, &mut ps);
             let mem = CreateCompatibleDC(Some(dc));
-            let old = SelectObject(mem, self.bmp.into());
+            let old = SelectObject(mem, if self.since.is_some() { self.mix } else { self.bmp }.into());
+            if let Some(t) = self.since {
+                let a = crate::gfx::ease_out(t.elapsed().as_secs_f32() / cfg::dur(0.7).max(0.001));
+                let two = CreateCompatibleDC(Some(dc));
+                let was = SelectObject(two, self.old.into());
+                let (w, h) = self.size;
+                let _ = BitBlt(mem, 0, 0, w, h, Some(two), 0, 0, SRCCOPY);
+                SelectObject(two, self.bmp.into());
+                let _ = AlphaBlend(mem, 0, 0, w, h, two, 0, 0, w, h, BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (a * 255.0) as u8, AlphaFormat: 0 });
+                SelectObject(two, was);
+                let _ = DeleteDC(two);
+            }
             if self.tile.is_none() && !self.items.is_empty() {
                 self.tile = Surface::new(self.k).ok();
             }
@@ -575,7 +629,7 @@ pub fn background(w: u32, h: u32) -> Vec<u8> {
     dst
 }
 
-fn cover(path: &str, w: u32, h: u32, fit: &str, fill: [u8; 3]) -> Option<Vec<u8>> {
+pub fn cover(path: &str, w: u32, h: u32, fit: &str, fill: [u8; 3]) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let dec = wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;

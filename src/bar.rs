@@ -78,6 +78,8 @@ pub struct Bar {
     tray: Vec<tray::Icon>,
     tray_keys: Vec<String>,
     last_click: Option<(Hit, std::time::Instant)>,
+    /// the bar comes down when Rusted starts
+    intro: Option<std::time::Instant>,
 }
 
 impl Bar {
@@ -106,7 +108,11 @@ impl Bar {
             tray: Vec::new(),
             tray_keys: Vec::new(),
             last_click: None,
+            intro: cfg::anim("anim_start").then(std::time::Instant::now),
         };
+        if b.intro.is_some() {
+            ctx::animate();
+        }
         b.place();
         b.reserve();
         b.status();
@@ -427,7 +433,25 @@ impl Bar {
         self.tray_keys = keys;
 
         self.surf.raw = false;
-        self.surf.present(self.hwnd, gx, gy, gw, gh);
+        let up = (self.away() * gh as f32) as i32;
+        self.surf.present(self.hwnd, gx, gy - up, gw, gh);
+    }
+
+    /// Hidden part of the bar while it comes down (0..1)
+    fn away(&self) -> f32 {
+        let d = cfg::dur(0.6);
+        self.intro.map(|t| 1.0 - crate::gfx::ease_out(t.elapsed().as_secs_f32() / d.max(0.001))).unwrap_or(0.0)
+    }
+
+    pub fn tick(&mut self) -> bool {
+        if self.intro.is_none() {
+            return false;
+        }
+        if self.away() <= 0.0 {
+            self.intro = None;
+        }
+        self.render();
+        self.intro.is_some()
     }
 
     fn hit(&self, x: f32) -> Option<Hit> {
@@ -639,7 +663,7 @@ impl Bar {
             match id {
                 1 => wins::minimize(fg),
                 2 => {
-                    let _ = ShowWindow(fg, if IsZoomed(fg).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
+                    crate::genie::zoom(fg, !IsZoomed(fg).as_bool());
                 }
                 3 => wins::close(fg),
                 5 => self.panel(Hit::App, Page::Snap),

@@ -18,6 +18,31 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("corners", "1.0"),
     ("anim_speed", "1.0"),
     ("toggle_color", "30d158"),
+    // animation
+    ("anim_on", "1"),
+    ("anim_minimize", "genie"),
+    ("anim_desktop", "1"),
+    ("anim_zoom", "1"),
+    ("anim_start", "1"),
+    ("anim_attention", "1"),
+    ("anim_poof", "1"),
+    ("anim_search", "1"),
+    ("anim_panels", "1"),
+    ("anim_menus", "1"),
+    ("anim_banner", "1"),
+    ("anim_overview", "1"),
+    ("anim_switcher", "1"),
+    ("anim_wallpaper", "1"),
+    ("anim_pages", "1"),
+    ("anim_controls", "1"),
+    ("anim_scroll", "1"),
+    // pointer
+    ("pointer_style", "windows"),
+    ("pointer_size", "1.0"),
+    ("pointer_shadow", "1"),
+    ("pointer_fill", "0a84ff"),
+    ("pointer_line", "ffffff"),
+    ("pointer_shake", "1"),
     // menu bar
     ("bar_show", "1"),
     ("bar_height", "30"),
@@ -350,7 +375,7 @@ pub fn apply() {
     TOGGLE.store(hex("toggle_color"), Ordering::Relaxed);
     CORNERS.store(f("corners").clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
     FONT_SCALE.store(f("font_scale").clamp(0.8, 1.3).to_bits(), Ordering::Relaxed);
-    ANIM.store(f("anim_speed").clamp(0.0, 3.0).to_bits(), Ordering::Relaxed);
+    ANIM.store(if b("anim_on") { f("anim_speed").clamp(0.0, 3.0) } else { 0.0 }.to_bits(), Ordering::Relaxed);
     *font_store().write().unwrap() = s("font");
     GEN.fetch_add(1, Ordering::Relaxed);
 }
@@ -375,6 +400,14 @@ pub fn font_scale() -> f32 {
 /// Animation speed factor: 0 = no animation, 1 = normal, 2 = twice as fast
 pub fn anim_speed() -> f32 {
     f32::from_bits(ANIM.load(Ordering::Relaxed))
+}
+/// One animation is switched on (and animations are on at all)
+pub fn anim(key: &str) -> bool {
+    anim_speed() > 0.01 && b(key)
+}
+/// `dur` for an animation with its own switch
+pub fn dur_of(key: &str, secs: f32) -> f32 {
+    if b(key) { dur(secs) } else { 0.0 }
 }
 /// Scale an animation duration in seconds (0 when animations are off)
 pub fn dur(secs: f32) -> f32 {

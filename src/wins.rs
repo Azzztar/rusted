@@ -188,6 +188,14 @@ pub fn maximized() -> Option<HWND> {
 
 /// Bawa jendela ke depan (pulihkan kalau diminimalkan)
 pub fn activate(h: HWND) {
+    if unsafe { IsIconic(h) }.as_bool() && crate::genie::restore(h, crate::dock::target(h)) {
+        return;
+    }
+    activate_now(h);
+}
+
+/// Without the Dock effect
+pub fn activate_now(h: HWND) {
     unsafe {
         if IsIconic(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
@@ -233,6 +241,9 @@ pub fn snap(h: HWND, z: (f32, f32, f32, f32)) {
 }
 
 pub fn minimize(h: HWND) {
+    if crate::genie::minimize(h, crate::dock::target(h)) {
+        return;
+    }
     unsafe {
         let _ = ShowWindow(h, SW_MINIMIZE);
     }

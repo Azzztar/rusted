@@ -274,7 +274,7 @@ impl Palette {
             return false;
         }
         self.render();
-        self.shown.elapsed().as_secs_f32() < cfg::dur(0.16)
+        self.shown.elapsed().as_secs_f32() < cfg::dur_of("anim_panels", 0.3)
     }
 
     fn found(&self) -> Vec<usize> {
@@ -331,9 +331,10 @@ impl Palette {
         let (gx, gy, gw, gh) = self.geom;
         if surf.begin(gw, gh).is_ok() {
             let s = &mut surf;
-            let t = ease_out(self.shown.elapsed().as_secs_f32() / cfg::dur(0.16).max(0.001));
+            let t = ease_out(self.shown.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.3).max(0.001));
             // colored emoji cannot be faded, so that tab appears at once
             s.opacity = if self.tab == 1 { 1.0 } else { t };
+            s.zoom(M + W / 2.0, M, 0.92 + 0.08 * gfx::spring(self.shown.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.3).max(0.001)));
             popup::backdrop(s, M, M, W, H, 16.0);
             for (i, l) in ["Clipboard", "Emoji & Symbols"].iter().enumerate() {
                 let (tx, tw) = (M + 12.0 + i as f32 * ((W - 24.0) / 2.0), (W - 24.0) / 2.0 - 4.0);
@@ -418,6 +419,7 @@ impl Palette {
                 s.rrect(M + W - 7.0, M + TOP + (view - bh) * (self.scroll / (full - view)).clamp(0.0, 1.0), 3.0, bh, 1.5, alpha(FG, 0.3));
             }
             s.opacity = 1.0;
+            s.shift(0.0, 0.0);
             surf.present(self.hwnd, gx, gy, gw, gh);
         }
         self.surf = Some(surf);

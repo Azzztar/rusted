@@ -41,6 +41,8 @@ To remove Rusted, uninstall it like any other app. The uninstaller restores what
 | **Dock** | Magnification, auto-hide, pinned and open apps, many styles and sizes |
 | **Search** | Press the Windows key to find apps, run commands, or sleep, restart and shut down |
 | **Window tools** | Alt+Tab switcher, Task View, window layouts, clipboard history and an emoji panel |
+| **Animations** | Windows flow into the Dock, slide aside for Show Desktop and fly into Task View; each animation can be turned off |
+| **Mouse pointers** | 14 choices, including macOS-style, Neon, Gold, Pixel and your own colors |
 | **22 apps** | Replacements for the everyday apps and tools built into Windows |
 
 ## Screenshots
@@ -48,6 +50,8 @@ To remove Rusted, uninstall it like any other app. The uninstaller restores what
 <div align="center">
 
 <img src="docs/system.png" width="760" alt="System Settings in the light theme">
+
+<img src="docs/animation.png" width="49%" alt="Animation settings"> <img src="docs/pointer.png" width="49%" alt="Pointer settings">
 
 <img src="docs/files.png" width="49%" alt="Files"> <img src="docs/control.png" width="49%" alt="Control Panel">
 
@@ -94,6 +98,17 @@ At idle Rusted does not free memory: Explorer keeps running behind it, so Rusted
 
 </details>
 
+### Minimizing a window
+
+Version 1.6.1 draws the Genie effect on the graphics card. Measured on the same laptop at 60 Hz while plugged in, for one window going into the Dock:
+
+| | 1.6.0 | 1.6.1 |
+| --- | ---: | ---: |
+| Late screen frames | 12 of 59 | **0 to 2 of about 66** |
+| Longest gap between frames | 44.9 ms | **18.4 to 24.9 ms** |
+
+After a window is minimized, Rusted uses about 40 MB more memory for about a minute while it keeps the graphics card ready.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -111,7 +126,9 @@ At idle Rusted does not free memory: Explorer keeps running behind it, so Rusted
 
 All settings live in Rusted Settings and are stored in `%APPDATA%\Rusted\settings.ini` (Dock contents in `dock.txt`). Changes apply immediately to every open Rusted window.
 
-- **Appearance:** theme (Dark, Light, Midnight, Graphite, Auto), accent and switch colors, font, text size, corner roundness and animation speed.
+- **Appearance:** theme (Dark, Light, Midnight, Graphite, Auto), accent and switch colors, font, text size and corner roundness.
+- **Animation:** one switch for everything, speed, the minimize effect (Genie, Scale, Windows or None) and a switch for each animation.
+- **Pointer:** style and size of the mouse pointer, for every program while Rusted runs.
 - **Menu bar:** visibility, height, opacity, style, floating mode, logo, status items and clock format.
 - **Dock:** position (bottom, left or right), icon size, magnification, auto-hide, background style and opacity, corner radius, spacing, edge distance, indicators, labels, open apps, Launchpad, Recycle Bin and the pinned apps.
 - **Search:** width, number of results, position, screen dimming and the Run row.
@@ -137,7 +154,7 @@ Every app is part of the same program. Open them from Search or the Dock, or sta
 | Command | Opens |
 | --- | --- |
 | `rusted.exe` | The shell: menu bar, Dock, Search (Alt+Space) and, in shell mode, the desktop |
-| `rusted.exe settings [page]` | Rusted Settings (pages: general, appearance, menubar, dock, search, desktop, defaultapps, files, notes, photos, calculator, updates, about) |
+| `rusted.exe settings [page]` | Rusted Settings (pages: general, appearance, animation, pointer, menubar, dock, search, desktop, defaultapps, files, notes, photos, calculator, updates, about) |
 | `rusted.exe files [folder]` | Files, the File Explorer replacement |
 | `rusted.exe notes [file]` | Notes, the Notepad replacement |
 | `rusted.exe photos [file]` | Photos, the image viewer |
@@ -174,6 +191,8 @@ mkdir dist
 copy target\release\rusted.exe dist\
 makensis assets\installer.nsi
 ```
+
+The compiled shaders are included. After changing `assets/shaders/genie.hlsl`, run `python assets/shaders/build.py`.
 
 Building needs Rust with the MSVC toolchain; the installer needs [NSIS](https://nsis.sourceforge.io).
 

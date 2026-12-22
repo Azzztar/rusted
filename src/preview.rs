@@ -13,7 +13,7 @@ const KEY: &str = "preview-paper";
 
 /// Does this page show a desktop?
 pub fn has(page: &str) -> bool {
-    matches!(page, "Appearance" | "Menu Bar" | "Dock" | "Search" | "Desktop")
+    matches!(page, "Appearance" | "Menu Bar" | "Dock" | "Search" | "Desktop" | "Pointer")
 }
 
 /// The desktop background in a box; it is prepared on another thread. `whole` keeps the shape of the screen.
@@ -86,6 +86,7 @@ fn shrink(src: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> Vec<u8> {
 /// The live desktop. `bump`: show the Dock with one icon magnified.
 pub fn draw(s: &mut Surface, page: &str, x: f32, y: f32, w: f32, h: f32, bump: bool) {
     match page {
+        "Pointer" => pointers(s, x, y, w, h),
         "Search" | "Desktop" => {
             let (mon, _) = ctx::screen();
             let (sw, sh) = ((mon.right - mon.left) as f32 / ctx::scale(), (mon.bottom - mon.top) as f32 / ctx::scale());
@@ -370,10 +371,52 @@ fn search(s: &mut Surface, x: f32, y: f32, w: f32, h: f32, z: f32) {
     }
 }
 
+/// A pointer as a picture, drawn once per look and size
+fn pointer_px(shape: crate::pointer::Shape, style: &str, n: u32) -> (String, Arc<Px>) {
+    static MADE: Mutex<Vec<(String, Arc<Px>)>> = Mutex::new(Vec::new());
+    let key = format!("ptr{shape:?}|{style}|{n}|{}|{}|{}|{}", cfg::s("pointer_fill"), cfg::s("pointer_line"), cfg::s("accent"), cfg::b("pointer_shadow"));
+    let mut m = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = m.iter().find(|p| p.0 == key) {
+        return p.clone();
+    }
+    if m.len() > 160 {
+        m.clear();
+    }
+    let p = (key, Arc::new(crate::pointer::picture(shape, style, n)));
+    m.push(p.clone());
+    p
+}
+
+fn pointer(s: &mut Surface, shape: crate::pointer::Shape, style: &str, cx: f32, cy: f32, size: f32) {
+    let k = appkit::k();
+    let (key, px) = pointer_px(shape, style, (size * k).round() as u32);
+    let at = |v: f32| ((v - size / 2.0) * k).round() / k;
+    s.image(&key, &px, at(cx), at(cy), size, size);
+}
+
+/// Every shape of the chosen pointer, half on a light and half on a dark ground
+fn pointers(s: &mut Surface, x: f32, y: f32, w: f32, h: f32) {
+    use crate::pointer::Shape::*;
+    let style = cfg::s("pointer_style");
+    s.raw = true;
+    s.rrect(x, y, w, h, 14.0, rgb(0xe9ebef));
+    s.clip(x + w * 4.0 / 7.0, y, w * 3.0 / 7.0, h);
+    s.rrect(x, y, w, h, 14.0, rgb(0x23262d));
+    s.unclip();
+    let size = (32.0 * cfg::f("pointer_size").clamp(1.0, 4.0)).min(74.0);
+    let cw = w / 7.0;
+    for (i, sh) in [Arrow, Hand, Beam, Busy, Wait, Cross, Help, Ns, We, Nwse, Nesw, All, No, Up].iter().enumerate() {
+        pointer(s, *sh, &style, x + cw * ((i % 7) as f32 + 0.5), y + h * if i < 7 { 0.28 } else { 0.72 }, size);
+    }
+    s.raw = false;
+}
+
 // ---------- pictures to choose from ----------
 
 /// One choice of the setting `key`, drawn in a box with round corners
-pub fn choice(s: &mut Surface, key: &str, val: &str, x: f32, y: f32, w: f32, h: f32) {
+/// `play` = seconds since the pointer came over it.
+#[allow(clippy::too_many_arguments)]
+pub fn choice(s: &mut Surface, key: &str, val: &str, x: f32, y: f32, w: f32, h: f32, play: Option<f32>) {
     let raw = s.raw;
     s.raw = true;
     let sky = |s: &mut Surface| s.grad(x, y, w, h, 8.0, rgb(0x5b86c4), rgb(0x2b4676));
@@ -408,6 +451,80 @@ pub fn choice(s: &mut Surface, key: &str, val: &str, x: f32, y: f32, w: f32, h: 
             } else {
                 win(val);
             }
+        }
+        "pointer_style" => {
+            use crate::pointer::Shape;
+            let (a, b) = if val == "mac_light" || val == "glass" || val == "pixel" { (0x7a8699, 0x4d5768) } else { (0xf4f5f8, 0xcdd2db) };
+            s.grad(x, y, w, h, 8.0, rgb(a), rgb(b));
+            if val == "windows" {
+                let (q, g) = (9.0, 2.0);
+                for (dx, dy) in [(-q - g, -q - g), (0.0, -q - g), (-q - g, 0.0), (0.0, 0.0)] {
+                    s.rrect(x + w * 0.5 + dx + g / 2.0, y + h / 2.0 + dy + g / 2.0, q, q, 1.0, rgb(0x0a6cd6));
+                }
+            } else {
+                pointer(s, Shape::Arrow, val, x + w * 0.33, y + h / 2.0, 44.0);
+                pointer(s, Shape::Hand, val, x + w * 0.67, y + h / 2.0, 44.0);
+            }
+        }
+        "anim_minimize" => {
+            sky(s);
+            s.clip(x, y, w, h);
+            // the Dock with an empty place for the window
+            let (dw, dh) = (w * 0.56, 12.0);
+            let (dx, dy) = (x + (w - dw) / 2.0, y + h - dh - 4.0);
+            s.rrect(dx, dy, dw, dh, 4.0, (0.09, 0.09, 0.11, 0.8));
+            for (i, d) in dots.iter().enumerate() {
+                s.circle(dx + dw * (i as f32 + 0.5) / 5.0, dy + dh / 2.0, 3.2, rgb(*d));
+            }
+            // forth, a rest, and back
+            let p = match play {
+                Some(t) => {
+                    let t = (t / 0.9).rem_euclid(3.0);
+                    if t < 1.0 { t } else if t < 1.4 { 1.0 } else if t < 2.4 { 2.4 - t } else { 0.0 }
+                }
+                None => match val {
+                    "genie" => 0.6,
+                    "scale" => 0.45,
+                    _ => 0.0,
+                },
+            };
+            let from = (x + w * 0.16, y + 7.0, w * 0.5, h * 0.52);
+            let to = (dx + dw * 0.8 + 1.0, dy + 2.0, dw * 0.2 - 4.0, dh - 4.0);
+            let ease = p * p * (3.0 - 2.0 * p);
+            let part = |r: (f32, f32, f32, f32), v: f32, op: f32| {
+                let c = if v < 0.18 { rgb(0xd9dce3) } else { rgb(0xffffff) };
+                s.rrect(r.0, r.1, r.2, r.3, 0.0, alpha(c, op));
+                if (0.34..0.42).contains(&v) || (0.56..0.62).contains(&v) {
+                    s.rrect(r.0 + r.2 * 0.12, r.1, r.2 * if v < 0.5 { 0.44 } else { 0.7 }, r.3, 0.0, alpha(if v < 0.5 { a } else { rgb(0xb9bec9) }, op));
+                }
+            };
+            const N: usize = 44;
+            for i in 0..N {
+                let (v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32);
+                let m = |a: f32, b: f32| a + (b - a) * ease;
+                match val {
+                    "genie" => {
+                        if let Some(mut r) = crate::genie::strip(crate::genie::Side::Bottom, from, to, v0, v1, p) {
+                            r.3 += 0.35;
+                            part(r, v0, 1.0);
+                        }
+                    }
+                    "scale" => {
+                        let r = (m(from.0, to.0), m(from.1, to.1), m(from.2, to.2), m(from.3, to.3));
+                        part((r.0, r.1 + r.3 * v0, r.2, r.3 / N as f32 + 0.3), v0, 1.0);
+                    }
+                    "windows" => {
+                        let r = (from.0 + from.2 * 0.1 * ease, from.1 + from.3 * 0.4 * ease, from.2 * (1.0 - 0.2 * ease), from.3 * (1.0 - 0.2 * ease));
+                        part((r.0, r.1 + r.3 * v0, r.2, r.3 / N as f32 + 0.3), v0, 1.0 - ease);
+                    }
+                    _ => {
+                        if p < 0.5 {
+                            part((from.0, from.1 + from.3 * v0, from.2, from.3 / N as f32 + 0.3), v0, 1.0);
+                        }
+                    }
+                }
+            }
+            s.unclip();
         }
         "dock_style" => {
             sky(s);

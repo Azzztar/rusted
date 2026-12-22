@@ -158,9 +158,56 @@ pub fn animate() {
     }
 }
 
+/// Times of every animation step, written to trace.txt when RUSTED_TRACE is set
+fn tracing() -> bool {
+    static T: OnceLock<bool> = OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("RUSTED_TRACE").is_some())
+}
+
+thread_local! {
+    static TRACE: std::cell::RefCell<(Option<std::time::Instant>, String)> = const { std::cell::RefCell::new((None, String::new())) };
+}
+
+pub fn timed<T>(name: &str, f: impl FnOnce() -> T) -> T {
+    if !tracing() {
+        return f();
+    }
+    let t = std::time::Instant::now();
+    let r = f();
+    let ms = t.elapsed().as_secs_f32() * 1000.0;
+    if ms > 0.05 {
+        TRACE.with(|x| x.borrow_mut().1 += &format!(" {name}={ms:.2}"));
+    }
+    r
+}
+
+/// A new step of the animation begins
+pub fn timed_frame() {
+    if tracing() {
+        TRACE.with(|x| {
+            let mut x = x.borrow_mut();
+            let now = std::time::Instant::now();
+            let ms = x.0.map(|t| (now - t).as_secs_f32() * 1000.0).unwrap_or(0.0);
+            x.0 = Some(now);
+            x.1 += &format!("\n{ms:.1}");
+        });
+    }
+}
+
 /// Dipanggil di WM_TICK; `more` = masih ada yang bergerak
 pub fn tick_done(more: bool) {
     INFLIGHT.store(false, Ordering::Release);
+    if !more && tracing() {
+        TRACE.with(|x| {
+            use std::io::Write;
+            let mut x = x.borrow_mut();
+            x.0 = None;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::cfg::dir().join("trace.txt")) {
+                let _ = f.write_all(format!("{}\n--", x.1).as_bytes());
+            }
+            x.1.clear();
+        });
+    }
     if !more {
         ANIM.store(false, Ordering::Release);
     }

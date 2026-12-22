@@ -3,7 +3,8 @@
 //! Layout is computed along the Dock ("u", main axis) and away from the screen edge ("v").
 use crate::cfg;
 use crate::ctx;
-use crate::gfx::{self, accent, rgb, Align, Surface, WM_MOUSELEAVE};
+use crate::genie::Side;
+use crate::gfx::{self, accent, ease_out, rgb, Align, Surface, WM_MOUSELEAVE};
 use crate::menu::{self, Entry};
 use crate::wins::{self, Win};
 use std::time::Instant;
@@ -132,6 +133,8 @@ struct Item {
     vis: f32,
     vis_target: f32,
     bounce: Option<Instant>,
+    /// hops until the app has a window, or this many times
+    hops: u32,
 }
 
 pub struct Dock {
@@ -165,6 +168,12 @@ pub struct Dock {
     edge_since: Option<Instant>,
     /// windows minimized by Show Desktop, restored by the next click
     desk_min: Vec<HWND>,
+    /// small clouds where icons were removed: place (DIP), size, start
+    poofs: Vec<(f32, f32, f32, Instant)>,
+    /// the Dock comes up when Rusted starts
+    intro: bool,
+    /// has to be drawn on the next step
+    awake: bool,
 }
 
 pub fn pins_path() -> std::path::PathBuf {
@@ -288,6 +297,9 @@ impl Dock {
             appbar: false,
             edge_since: None,
             desk_min: Vec::new(),
+            poofs: Vec::new(),
+            intro: false,
+            awake: true,
         };
         if let Some(p) = load_pins() {
             d.pins = p;
@@ -300,6 +312,10 @@ impl Dock {
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
+        }
+        if cfg::anim("anim_start") && !d.look.autohide {
+            d.intro = true;
+            d.reveal = 0.0;
         }
         d.refresh(true);
         d.reserve_edge();
@@ -507,6 +523,7 @@ impl Dock {
                     vis: if first || cfg::anim_speed() <= 0.01 { 1.0 } else { 0.0 },
                     vis_target: 1.0,
                     bounce: None,
+                    hops: 0,
                 },
             };
             out.push(item);
@@ -523,7 +540,7 @@ impl Dock {
         }
         self.items = out;
         self.place();
-        ctx::animate();
+        self.wake();
         self.render();
     }
 
@@ -628,7 +645,7 @@ impl Dock {
             self.away_since = None;
             if self.reveal_target < 1.0 {
                 self.reveal_target = 1.0;
-                ctx::animate();
+                self.wake();
             }
             return;
         }
@@ -661,14 +678,14 @@ impl Dock {
             self.away_since = None;
             if self.reveal_target < 1.0 {
                 self.reveal_target = 1.0;
-                ctx::animate();
+                self.wake();
             }
         } else if self.reveal_target > 0.0 {
             let since = *self.away_since.get_or_insert_with(Instant::now);
             if since.elapsed().as_secs_f32() > self.look.close_delay {
                 self.reveal_target = 0.0;
                 self.mouse = None;
-                ctx::animate();
+                self.wake();
             }
         }
     }
@@ -708,13 +725,24 @@ impl Dock {
     }
 
     /// One animation step; true while something still moves
+    /// Something in the Dock starts to move
+    fn wake(&mut self) {
+        self.awake = true;
+        ctx::animate();
+    }
+
     pub fn tick(&mut self) -> bool {
+        // another part of Rusted is moving
+        if !self.awake {
+            self.last = Instant::now();
+            return false;
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.05);
         self.last = now;
         let speed = cfg::anim_speed();
         let t = self.sizes();
-        let (ks, kv, kr) = if speed <= 0.01 { (1.0, 1.0, 1.0) } else { (1.0 - (-dt * 22.0 * speed).exp(), 1.0 - (-dt * 14.0 * speed).exp(), 1.0 - (-dt * 16.0 * speed).exp()) };
+        let (ks, kv, kr) = if self.intro { (1.0 - (-dt * 22.0 * speed).exp(), 1.0 - (-dt * 14.0 * speed).exp(), 1.0 - (-dt * 5.5 * speed).exp()) } else if speed <= 0.01 { (1.0, 1.0, 1.0) } else { (1.0 - (-dt * 22.0 * speed).exp(), 1.0 - (-dt * 14.0 * speed).exp(), 1.0 - (-dt * 16.0 * speed).exp()) };
         let mut moving = false;
         for (i, it) in self.items.iter_mut().enumerate() {
             let d = t[i] - it.size;
@@ -732,7 +760,10 @@ impl Dock {
                 it.vis = it.vis_target;
             }
             if let Some(b) = it.bounce {
-                if b.elapsed().as_secs_f32() > 1.2 {
+                // a hop is always finished before it stops
+                let n = b.elapsed().as_secs_f32() / HOP;
+                let opened = it.hops == u32::MAX && !it.wins.is_empty();
+                if n >= it.hops.min(16) as f32 || (opened && n.fract() < 0.12 && n > 0.9) {
                     it.bounce = None;
                 } else {
                     moving = true;
@@ -745,7 +776,10 @@ impl Dock {
             moving = true;
         } else {
             self.reveal = self.reveal_target;
+            self.intro = false;
         }
+        self.poofs.retain(|p| p.3.elapsed().as_secs_f32() < cfg::dur(0.42));
+        moving |= !self.poofs.is_empty();
         let before = self.items.len();
         self.items.retain(|i| !(i.vis_target == 0.0 && i.vis < 0.01));
         if self.items.len() != before {
@@ -754,6 +788,7 @@ impl Dock {
         if !self.hidden {
             self.render();
         }
+        self.awake = moving;
         moving
     }
 
@@ -841,7 +876,10 @@ impl Dock {
                 let mut iv = v0 + l.pad;
                 if let Some(b) = it.bounce {
                     let t = b.elapsed().as_secs_f32();
-                    iv += (t * std::f32::consts::PI * 2.6).sin().abs() * l.base * 0.34 * (1.0 - t / 1.2).max(0.0);
+                    let f = (t / HOP).fract();
+                    // up and down like a thrown ball; the last hop is lower
+                    let low = if it.hops != u32::MAX && t / HOP > it.hops as f32 - 1.0 && it.hops > 1 { 0.45 } else { 1.0 };
+                    iv += 4.0 * f * (1.0 - f) * (l.base * 0.62).min(thick - v0 - l.pad - size - 2.0).max(6.0) * low;
                 }
                 let (ix, iy, _, _) = to_xy(iu, iv, size, size);
                 s.opacity = it.vis * if press == Some(i) { 0.65 } else { 1.0 };
@@ -914,7 +952,41 @@ impl Dock {
                 u += iw;
             }
         }
+        TARGETS.with(|t| {
+            let mut t = t.borrow_mut();
+            t.clear();
+            let side = match l.edge {
+                Edge::Bottom => Side::Bottom,
+                Edge::Left => Side::Left,
+                Edge::Right => Side::Right,
+            };
+            let px = |x: f32, y: f32, w: f32, h: f32| (gx as f32 + x * self.k, gy as f32 + y * self.k, w * self.k, h * self.k);
+            for (i, x, y, w, h) in &rects {
+                for win in &self.items[*i].wins {
+                    t.insert(win.0 as isize, (px(*x, *y, *w, *h), side));
+                }
+            }
+            // windows without an icon go to the end of the Dock
+            let (x, y, w, h) = match l.edge {
+                Edge::Bottom => (bx + bw - l.base, by, l.base, l.base),
+                _ => (bx, by + bh - l.base, l.base, l.base),
+            };
+            t.insert(0, (px(x, y, w, h), side));
+        });
         self.rects = rects;
+        let (life, light) = (cfg::dur(0.42), l.style == "light");
+        for (x, y, z, at) in &self.poofs {
+            // five puffs that drift apart
+            let t = at.elapsed().as_secs_f32() / life.max(0.001);
+            let s = &self.surf;
+            for i in 0..7 {
+                let a = i as f32 * 0.9 + 0.4;
+                let d = z * (0.12 + 0.34 * ease_out(t)) * if i == 6 { 0.0 } else { 1.0 };
+                let r = z * (0.24 - 0.13 * t) * (1.0 - 0.1 * (i % 3) as f32);
+                let c = if light { 0.45 } else { 0.96 };
+                s.circle(x + a.cos() * d, y + a.sin() * d, r.max(0.5), (c, c, c, 0.62 * (1.0 - t).max(0.0)));
+            }
+        }
         if let (Some((name, ix, iy, size)), None, true) = (label, self.press, l.labels) {
             if !name.is_empty() {
                 let s = &mut self.surf;
@@ -972,7 +1044,11 @@ impl Dock {
     pub fn show_desktop(&mut self) {
         let visible: Vec<HWND> = wins::list().into_iter().map(|w| w.hwnd).filter(|h| unsafe { !IsIconic(*h).as_bool() }).collect();
         if visible.is_empty() && !self.desk_min.is_empty() {
-            for h in std::mem::take(&mut self.desk_min).into_iter().rev() {
+            let list: Vec<HWND> = std::mem::take(&mut self.desk_min).into_iter().rev().filter(|h| unsafe { IsWindow(Some(*h)).as_bool() && IsIconic(*h).as_bool() }).collect();
+            if crate::genie::aside(&list, true) {
+                return;
+            }
+            for h in list {
                 unsafe {
                     if IsWindow(Some(h)).as_bool() {
                         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
@@ -980,17 +1056,36 @@ impl Dock {
                 }
             }
         } else {
-            for h in &visible {
-                wins::minimize(*h);
+            let back: Vec<HWND> = visible.iter().rev().copied().collect();
+            if !crate::genie::aside(&back, false) {
+                for h in &visible {
+                    wins::minimize(*h);
+                }
             }
             self.desk_min = visible;
         }
     }
 
+    /// Another program asks for attention: its icon hops
+    pub fn attention(&mut self, h: HWND) {
+        if !cfg::anim("anim_attention") || unsafe { GetForegroundWindow() } == h {
+            return;
+        }
+        if let Some(i) = self.items.iter().position(|i| i.wins.contains(&h)) {
+            if self.items[i].bounce.is_none() {
+                self.items[i].bounce = Some(Instant::now());
+                self.items[i].hops = 3;
+                self.last = Instant::now();
+                self.wake();
+            }
+        }
+    }
+
     fn bounce(&mut self, i: usize) {
         if self.look.bounce && cfg::anim_speed() > 0.01 {
+            self.items[i].hops = if self.items[i].wins.is_empty() { u32::MAX } else { 1 };
             self.items[i].bounce = Some(Instant::now());
-            ctx::animate();
+            self.wake();
         }
     }
 
@@ -1085,6 +1180,11 @@ impl Dock {
                 }
             },
             2 => {
+                if cfg::anim("anim_poof") && wins_list.is_empty() {
+                    if let Some(r) = self.rects.iter().find(|r| self.items.get(r.0).map(|x| x.key == key).unwrap_or(false)) {
+                        self.poofs.push((r.1 + r.3 / 2.0, r.2 + r.4 / 2.0, self.look.base, Instant::now()));
+                    }
+                }
                 self.pins.retain(|(p, _)| p.to_lowercase() != key);
                 self.save();
                 self.refresh(true);
@@ -1146,20 +1246,22 @@ impl Dock {
                         let _ = TrackMouseEvent(&mut t);
                     }
                     self.tracking = true;
+                    crate::genie::near();
                 }
-                ctx::animate();
+                self.wake();
                 Some(LRESULT(0))
             }
             WM_MOUSELEAVE => {
                 self.tracking = false;
                 self.mouse = None;
                 self.press = None;
-                ctx::animate();
+                self.wake();
                 Some(LRESULT(0))
             }
             WM_LBUTTONDOWN => {
                 let (x, y) = self.pt(l);
                 self.press = self.hit(x, y);
+                self.awake = true;
                 self.render();
                 Some(LRESULT(0))
             }
@@ -1186,7 +1288,7 @@ impl Dock {
                         };
                         self.mouse = None;
                         self.context(i, sx, sy);
-                        ctx::animate();
+                        self.wake();
                     }
                 }
                 Some(LRESULT(0))
@@ -1195,6 +1297,23 @@ impl Dock {
             _ => None,
         }
     }
+}
+
+/// Time of one hop of an icon in seconds
+const HOP: f32 = 0.62;
+
+type Target = (crate::genie::R4, Side);
+thread_local! {
+    /// where each window's icon is on screen (0 = the end of the Dock)
+    static TARGETS: std::cell::RefCell<std::collections::HashMap<isize, Target>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Place in the Dock that a window minimizes to; None without a Dock
+pub fn target(h: HWND) -> Option<Target> {
+    TARGETS.with(|t| {
+        let t = t.borrow();
+        t.get(&(h.0 as isize)).or_else(|| t.get(&0)).copied()
+    })
 }
 
 /// Top-most window (z-order) from the list

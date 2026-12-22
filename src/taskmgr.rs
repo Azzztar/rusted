@@ -85,7 +85,7 @@ fn ft(f: FILETIME) -> u64 {
 }
 
 /// "Product name" or "File description" of an exe, falling back to its file name
-fn describe(exe: &str) -> String {
+pub fn describe(exe: &str) -> String {
     let file = exe.rsplit('\\').next().unwrap_or(exe).to_string();
     unsafe {
         let p = HSTRING::from(exe);

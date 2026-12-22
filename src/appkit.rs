@@ -232,13 +232,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     note_side(0.0);
                     s.shift(0.0, t);
                     s.clip(0.0, 0.0, fw, fh - t);
-                    app.render(s, fw, fh - t);
+                    ctx::timed("paint", || app.render(s, fw, fh - t));
                     s.unclip();
                     s.shift(0.0, 0.0);
                     if frame(h) > 0.0 {
                         draw_title(h, s, fw);
                     }
-                    s.blit(dc, w, hh);
+                    ctx::timed("copy", || s.blit(dc, w, hh));
                     true
                 })
             });
@@ -349,6 +349,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             LRESULT(0)
         }
         ctx::WM_TICK => {
+            ctx::timed_frame();
             let more = APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(|a| a.tick())).unwrap_or(false));
             ctx::tick_done(more);
             redraw(h);
@@ -413,10 +414,10 @@ unsafe fn title_mouse(h: HWND, m: u32, lp: LPARAM) -> bool {
                     let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
                 Some(1) => {
-                    let _ = ShowWindow(h, SW_MINIMIZE);
+                    crate::genie::ask_minimize(h);
                 }
                 Some(2) if GetWindowLongW(h, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 => {
-                    let _ = ShowWindow(h, if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
+                    crate::genie::zoom(h, !IsZoomed(h).as_bool());
                 }
                 _ => {}
             }
@@ -588,6 +589,48 @@ pub fn icon_button(s: &mut Surface, x: f32, y: f32, size: f32, glyph: char, hove
     s.glyph(glyph, x, y, size, size, 15.0, if enabled { FG } else { alpha(FG, 0.3) });
 }
 
+thread_local! {
+    /// where moving parts of controls are now, by name
+    static GLIDE: RefCell<std::collections::HashMap<u64, (f32, std::time::Instant)>> = RefCell::new(std::collections::HashMap::new());
+    static MOVING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Value of a moving part that follows `target` smoothly; `name` tells the parts of a window apart
+pub fn glide(name: &str, target: f32) -> f32 {
+    use std::hash::{Hash, Hasher};
+    if !crate::cfg::anim("anim_controls") {
+        return target;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut h);
+    GLIDE.with(|g| {
+        let mut g = g.borrow_mut();
+        if g.len() > 600 {
+            g.clear();
+        }
+        let now = std::time::Instant::now();
+        let e = g.entry(h.finish()).or_insert((target, now));
+        let dt = now.duration_since(e.1).as_secs_f32();
+        e.1 = now;
+        if crate::ui::approach(&mut e.0, target, 20.0, if dt > 0.05 { 1.0 / 60.0 } else { dt }) {
+            MOVING.with(|m| m.set(true));
+            ctx::animate();
+        }
+        e.0
+    })
+}
+
+/// A control moved since the last question (the panels of the shell draw only when asked to)
+pub fn moving() -> bool {
+    MOVING.with(|m| m.replace(false))
+}
+
+/// Switch that slides to its new position
+pub fn switch(s: &mut Surface, name: &str, x: f32, y: f32, on: bool, enabled: bool) {
+    let t = glide(name, on as u8 as f32);
+    toggle(s, x, y, t, enabled);
+}
+
 /// macOS-style switch; `t` = position 0..1 (animated by the caller)
 pub fn toggle(s: &mut Surface, x: f32, y: f32, t: f32, enabled: bool) {
     let (w, h) = (40.0, 24.0);
@@ -642,24 +685,30 @@ pub fn segmented(s: &mut Surface, x: f32, y: f32, w: f32, labels: &[&str], sel: 
     let h = 28.0;
     let n = labels.len().max(1) as f32;
     let sw = w / n;
+    // the marker slides to the chosen part
+    let at = (sel < labels.len()).then(|| x + sw * glide(&format!("{x}{w}{}", labels.join("|")), sel as f32));
     if mac() {
         s.rrect(x, y, w, h, h / 2.0, alpha(FG, 0.07));
+        if let Some(px) = at {
+            s.rrect(px + 2.0, y + 2.0, sw - 4.0, h - 4.0, h / 2.0 - 2.0, alpha(FG, 0.17));
+        }
         for (i, l) in labels.iter().enumerate() {
             let sx = x + sw * i as f32;
             let on = i == sel;
-            if on || hover == Some(i) {
-                s.rrect(sx + 2.0, y + 2.0, sw - 4.0, h - 4.0, h / 2.0 - 2.0, alpha(FG, if on { 0.17 } else { 0.05 }));
+            if !on && hover == Some(i) {
+                s.rrect(sx + 2.0, y + 2.0, sw - 4.0, h - 4.0, h / 2.0 - 2.0, alpha(FG, 0.05));
             }
             s.text(l, sx, y, sw, h, 12.5, if on { 600 } else { 400 }, FG, Align::C);
         }
         return;
     }
     s.rrect(x, y, w, h, 7.0, alpha(FG, 0.08));
+    if let Some(px) = at {
+        s.rrect(px + 2.0, y + 2.0, sw - 4.0, h - 4.0, 6.0, ACCENT);
+    }
     for (i, l) in labels.iter().enumerate() {
         let sx = x + sw * i as f32;
-        if i == sel {
-            s.rrect(sx + 2.0, y + 2.0, sw - 4.0, h - 4.0, 6.0, ACCENT);
-        } else if hover == Some(i) {
+        if i != sel && hover == Some(i) {
             s.rrect(sx + 2.0, y + 2.0, sw - 4.0, h - 4.0, 6.0, alpha(FG, 0.08));
         }
         s.text(l, sx, y, sw, h, 12.5, if i == sel { 600 } else { 400 }, if i == sel { crate::gfx::on_accent() } else { FG }, Align::C);

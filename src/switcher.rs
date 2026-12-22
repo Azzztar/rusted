@@ -1,8 +1,10 @@
 //! Alt+Tab: Rusted's own app switcher, a row of large icons like the macOS one.
+use crate::cfg;
 use crate::ctx;
 use crate::gfx::{self, alpha, Align, Surface, FG};
 use crate::popup;
 use crate::wins::{self, Win};
+use std::time::Instant;
 use windows::core::BOOL;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -24,6 +26,11 @@ pub struct Switcher {
     geom: (i32, i32, i32, i32),
     /// pointer position when the switcher opened: only a real move changes the selection
     mouse: Option<isize>,
+    /// place of the highlight (column, row), and when the panel opened or began to close
+    glide: (f32, f32),
+    from: Instant,
+    out: Option<Instant>,
+    last: Instant,
 }
 
 /// Open windows, most recently used first
@@ -45,15 +52,17 @@ fn recent() -> Vec<Win> {
 
 impl Switcher {
     pub fn new(hwnd: HWND) -> Self {
-        Switcher { hwnd, surf: None, k: 1.0, list: Vec::new(), sel: 0, cell: 112.0, cols: 1, geom: (0, 0, 0, 0), mouse: None }
+        Switcher { hwnd, surf: None, k: 1.0, list: Vec::new(), sel: 0, cell: 112.0, cols: 1, geom: (0, 0, 0, 0), mouse: None, glide: (0.0, 0.0), from: Instant::now(), out: None, last: Instant::now() }
     }
 
     fn open(&self) -> bool {
-        self.surf.is_some()
+        self.surf.is_some() && self.out.is_none()
     }
 
     pub fn step(&mut self, back: bool) {
-        if !self.open() {
+        let fresh = !self.open();
+        if fresh {
+            self.out = None;
             self.list = recent()
                 .into_iter()
                 .map(|w| {
@@ -90,6 +99,12 @@ impl Switcher {
         }
         let n = self.list.len();
         self.sel = (self.sel + if back { n - 1 } else { 1 }) % n;
+        if fresh {
+            self.glide = self.place();
+            self.from = Instant::now();
+        }
+        self.last = Instant::now();
+        crate::ctx::animate();
         self.render();
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -100,16 +115,56 @@ impl Switcher {
         if !self.open() {
             return;
         }
-        self.surf = None;
-        unsafe {
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        if cfg::anim("anim_switcher") {
+            self.out = Some(Instant::now());
+            crate::ctx::animate();
+        } else {
+            self.gone();
         }
         if open {
             if let Some((w, ..)) = self.list.get(self.sel) {
                 wins::activate(w.hwnd);
             }
         }
-        self.list.clear();
+        if self.surf.is_none() {
+            self.list.clear();
+        }
+    }
+
+    fn gone(&mut self) {
+        self.surf = None;
+        self.out = None;
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+    }
+
+    fn place(&self) -> (f32, f32) {
+        ((self.sel % self.cols) as f32, (self.sel / self.cols) as f32)
+    }
+
+    pub fn tick(&mut self) -> bool {
+        if self.surf.is_none() {
+            return false;
+        }
+        if let Some(o) = self.out {
+            if o.elapsed().as_secs_f32() >= cfg::dur_of("anim_switcher", 0.14) {
+                self.gone();
+                self.list.clear();
+                return false;
+            }
+            self.render();
+            return true;
+        }
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        let to = self.place();
+        let more = crate::ui::approach(&mut self.glide.0, to.0, 26.0, dt) | crate::ui::approach(&mut self.glide.1, to.1, 26.0, dt);
+        if !cfg::anim("anim_switcher") {
+            self.glide = to;
+        }
+        self.render();
+        more || self.from.elapsed().as_secs_f32() < cfg::dur_of("anim_switcher", 0.26)
     }
 
     pub fn release(&mut self) {
@@ -123,14 +178,16 @@ impl Switcher {
             return;
         }
         let (w, h) = (gw as f32 / self.k - M * 2.0, gh as f32 / self.k - M * 2.0);
+        let pop = self.from.elapsed().as_secs_f32() / cfg::dur_of("anim_switcher", 0.24).max(0.001);
+        let fade = self.out.map(|o| 1.0 - o.elapsed().as_secs_f32() / cfg::dur_of("anim_switcher", 0.14).max(0.001)).unwrap_or(1.0).clamp(0.0, 1.0);
+        s.opacity = gfx::ease_out(pop * 1.5) * fade;
+        s.zoom(M + w / 2.0, M + h / 2.0, 0.94 + 0.06 * gfx::spring(pop));
         popup::backdrop(s, M, M, w, h, 22.0);
         let c = self.cell;
         let left = (w - self.cols as f32 * c) / 2.0;
+        s.rrect(M + left + self.glide.0 * c + 2.0, M + PAD + self.glide.1 * c + 2.0, c - 4.0, c - 4.0, 16.0, alpha(FG, 0.16));
         for (i, (_, icon, name)) in self.list.iter().enumerate() {
             let (x, y) = (M + left + (i % self.cols) as f32 * c, M + PAD + (i / self.cols) as f32 * c);
-            if i == self.sel {
-                s.rrect(x + 2.0, y + 2.0, c - 4.0, c - 4.0, 16.0, alpha(FG, 0.16));
-            }
             let size = c - 32.0;
             let (ix, iy) = (x + 16.0, y + 16.0);
             let rusted = icon.strip_prefix("shell:AppsFolder\\").and_then(crate::icons::Kind::from_aumid);
@@ -148,6 +205,8 @@ impl Switcher {
             let t = Some(crate::wins::label(win)).filter(|t| !t.is_empty()).unwrap_or(name);
             s.text(t, M + PAD, M + h - PAD - 26.0, w - PAD * 2.0, 26.0, 13.5, 600, FG, Align::C);
         }
+        s.opacity = 1.0;
+        s.shift(0.0, 0.0);
         s.present(self.hwnd, gx, gy, gw, gh);
     }
 
@@ -165,6 +224,7 @@ impl Switcher {
                     if i < self.list.len() {
                         if i != self.sel {
                             self.sel = i;
+                            crate::ctx::animate();
                             self.render();
                         }
                         if m == WM_LBUTTONUP {

@@ -194,7 +194,7 @@ fn arc(s: &mut Surface, cx: f32, cy: f32, r: f32, t: f32, c: Color, w: f32) {
 }
 
 /// Small analog clock face
-fn face(s: &mut Surface, cx: f32, cy: f32, r: f32, h: f32, m: f32, sec: Option<f32>, day: bool) {
+pub fn face(s: &mut Surface, cx: f32, cy: f32, r: f32, h: f32, m: f32, sec: Option<f32>, day: bool) {
     s.raw = true;
     let (bg, ink): (Color, Color) = if day { ((0.96, 0.96, 0.97, 1.0), (0.1, 0.1, 0.12, 1.0)) } else { ((0.16, 0.16, 0.2, 1.0), (0.95, 0.95, 0.97, 1.0)) };
     s.circle(cx, cy, r, bg);
@@ -348,7 +348,7 @@ impl Clock {
             self.kit.hits.add(H_TIME + n, x + 10.0, y + 8.0, 170.0, 44.0);
             s.text(if a.label.is_empty() { "Add a label" } else { &a.label }, x + 196.0, y + 8.0, w - 330.0, 44.0, T_BODY, if a.label.is_empty() { 400 } else { 600 }, if self.kit.hover == Some(H_LABEL + n) { ACCENT } else if a.label.is_empty() { DIM } else { ink }, Align::L);
             self.kit.hits.add(H_LABEL + n, x + 190.0, y + 8.0, w - 330.0, 44.0);
-            appkit::toggle(s, x + w - 100.0, y + 18.0, if a.on { 1.0 } else { 0.0 }, true);
+            appkit::switch(s, &format!("alarm{i}"), x + w - 100.0, y + 18.0, a.on, true);
             self.kit.hits.add(H_ON + n, x + w - 104.0, y + 14.0, 48.0, 32.0);
             s.glyph('\u{E74D}', x + w - 44.0, y + 16.0, 30.0, 28.0, 13.0, if self.kit.hover == Some(H_DEL + n) { ui::RED } else { DIM });
             self.kit.hits.add(H_DEL + n, x + w - 44.0, y + 16.0, 30.0, 28.0);

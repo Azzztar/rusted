@@ -44,6 +44,10 @@ pub struct Launcher {
     foot: Vec<(f32, f32, f32, f32)>,
     foot_hover: Option<usize>,
     foot_sel: Option<usize>,
+    /// height of the list and place of the highlight, both glide
+    tall: f32,
+    glide: f32,
+    last: Instant,
 }
 
 impl Launcher {
@@ -71,6 +75,9 @@ impl Launcher {
             foot: Vec::new(),
             foot_hover: None,
             foot_sel: None,
+            tall: 0.0,
+            glide: 0.0,
+            last: Instant::now(),
         }
     }
 
@@ -133,6 +140,8 @@ impl Launcher {
             self.geom = (x, y, w, h);
             self.org = (MARGIN, MARGIN);
         }
+        self.tall = self.list_h();
+        self.glide = 0.0;
         let (x, y, w, h) = self.geom;
         self.render();
         unsafe {
@@ -192,6 +201,23 @@ impl Launcher {
         self.scroll = 0;
     }
 
+    fn list_h(&self) -> f32 {
+        let rows = self.results.len().min(self.rows);
+        FIELD_H + if rows > 0 { ROW_H * rows as f32 + 16.0 } else { 0.0 }
+    }
+
+    /// Move the highlight and the height of the list toward their places
+    fn follow(&mut self) -> bool {
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        let (h, g) = (self.list_h(), self.sel as f32 - self.scroll as f32);
+        if !cfg::anim("anim_search") {
+            (self.tall, self.glide) = (h, g);
+            return false;
+        }
+        crate::ui::approach(&mut self.tall, h, 24.0, dt) | crate::ui::approach(&mut self.glide, g, 32.0, dt)
+    }
+
     fn launch(&mut self, i: usize) {
         let Some(a) = self.results.get(i).cloned() else { return };
         self.hide();
@@ -211,20 +237,28 @@ impl Launcher {
             return false;
         }
         if let Some(c) = self.closing {
-            if c.elapsed().as_secs_f32() >= cfg::dur(0.12) {
+            if c.elapsed().as_secs_f32() >= cfg::dur_of("anim_search", 0.13) {
                 self.finish_hide();
                 return false;
             }
             self.render();
             return true;
         }
+        let more = self.follow();
         self.render();
-        self.shown_at.elapsed().as_secs_f32() < cfg::dur(0.2)
+        more || self.shown_at.elapsed().as_secs_f32() < cfg::dur_of("anim_search", 0.32)
     }
 
     fn render(&mut self) {
         if !self.open {
             return;
+        }
+        if (self.tall - self.list_h()).abs() > 0.01 || (self.glide - (self.sel as f32 - self.scroll as f32)).abs() > 0.001 {
+            if cfg::anim("anim_search") {
+                ctx::animate();
+            } else {
+                self.follow();
+            }
         }
         let (gx, gy, gw, gh) = self.geom;
         let Some(s) = self.surf.as_mut() else { return };
@@ -233,21 +267,25 @@ impl Launcher {
         }
         let frac = |e: f32, d: f32| if d <= 0.0 { 1.0 } else { e / d };
         let t = match self.closing {
-            Some(c) => 1.0 - ease_out(frac(c.elapsed().as_secs_f32(), cfg::dur(0.12))),
-            None => ease_out(frac(self.shown_at.elapsed().as_secs_f32(), cfg::dur(0.2))),
+            Some(c) => 1.0 - ease_out(frac(c.elapsed().as_secs_f32(), cfg::dur_of("anim_search", 0.13))),
+            None => ease_out(frac(self.shown_at.elapsed().as_secs_f32(), cfg::dur_of("anim_search", 0.32))),
         };
         let pw = self.w;
         let rows = self.results.len().min(self.rows);
-        let list_h = FIELD_H + if rows > 0 { ROW_H * rows as f32 + 16.0 } else { 0.0 };
+        let list_h = self.tall;
         let body_h = list_h + FOOT_H;
         if self.dim {
             s.raw = true;
             s.rrect(0.0, 0.0, gw as f32 / self.k, gh as f32 / self.k, 0.0, (0.0, 0.0, 0.0, 0.35 * t));
             s.raw = false;
         }
-        // appear: slide down slightly while fading in
-        let x = self.org.0;
-        let y = self.org.1 - 8.0 * (1.0 - t);
+        // appear: pops out of its middle
+        let (x, y) = (self.org.0, self.org.1);
+        let grow = match self.closing {
+            Some(_) => 0.97 + 0.03 * t,
+            None => 0.93 + 0.07 * gfx::spring(frac(self.shown_at.elapsed().as_secs_f32(), cfg::dur_of("anim_search", 0.32))),
+        };
+        s.zoom(x + pw / 2.0, y + FIELD_H, grow);
         s.opacity = t;
         s.shadow(x, y, pw, body_h, 18.0, 22.0, 0.55);
         s.opacity = t;
@@ -269,13 +307,15 @@ impl Launcher {
         if rows > 0 {
             s.line(x, y + FIELD_H, x + pw, y + FIELD_H, (1.0, 1.0, 1.0, 0.08), 1.0);
             let ry0 = y + FIELD_H + 8.0;
+            s.clip(x, y + FIELD_H, pw, (list_h - FIELD_H).max(0.0));
+            if (-0.6..rows as f32).contains(&self.glide) {
+                s.rrect(x + 8.0, ry0 + self.glide * ROW_H, pw - 16.0, ROW_H, 10.0, ACCENT);
+            }
             for r in 0..rows {
                 let i = self.scroll + r;
                 let Some(a) = self.results.get(i) else { break };
                 let ry = ry0 + r as f32 * ROW_H;
-                if i == self.sel {
-                    s.rrect(x + 8.0, ry, pw - 16.0, ROW_H, 10.0, ACCENT);
-                } else if self.hover == Some(i) {
+                if i != self.sel && self.hover == Some(i) {
                     s.rrect(x + 8.0, ry, pw - 16.0, ROW_H, 10.0, alpha(FG, 0.07));
                 }
                 let isz = 30.0;
@@ -300,6 +340,9 @@ impl Launcher {
                 }
             }
         }
+        if rows > 0 {
+            s.unclip();
+        }
         // power buttons
         let fy = y + list_h;
         s.line(x, fy, x + pw, fy, (1.0, 1.0, 1.0, 0.08), 1.0);
@@ -321,6 +364,7 @@ impl Launcher {
         self.foot.reverse();
         s.text("Tab for power options", x + 20.0, fy, (bx - x - 24.0).max(1.0), FOOT_H, 12.0, 400, alpha(DIM, 0.8), Align::L);
         s.opacity = 1.0;
+        s.shift(0.0, 0.0);
         s.present(self.hwnd, gx, gy, gw, gh);
     }
 

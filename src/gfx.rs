@@ -428,6 +428,12 @@ impl Surface {
         unsafe { self.rt.SetTransform(&m) };
     }
 
+    /// Scale everything drawn next around a point; `shift(0, 0)` ends it
+    pub fn zoom(&self, cx: f32, cy: f32, k: f32) {
+        let m = windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: cx - cx * k, M32: cy - cy * k };
+        unsafe { self.rt.SetTransform(&m) };
+    }
+
     /// Mirror everything drawn next from left to right in a width of `w`, `y` below the top
     pub fn flip(&self, w: f32, y: f32) {
         let m = windows_numerics::Matrix3x2 { M11: -1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: w, M32: y };
@@ -651,6 +657,15 @@ pub fn placeholder(s: &mut Surface, name: &str, x: f32, y: f32, size: f32) {
 pub fn ease_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
+}
+
+/// 0 to 1 with a small bounce past the end, like panels and menus on a Mac
+pub fn spring(t: f32) -> f32 {
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let t = t.max(0.0);
+    1.0 - (-6.2 * t).exp() * ((9.0 * t).cos() + 0.5 * (9.0 * t).sin()) * (1.0 - t)
 }
 
 /// Installed font family names, sorted

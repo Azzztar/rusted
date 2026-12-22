@@ -56,8 +56,12 @@ mod control;
 mod devices;
 mod media;
 mod system;
+mod sysart;
 mod taskmgr;
 mod ui;
+mod genie;
+mod gpu;
+mod pointer;
 mod startup;
 mod sys;
 mod trash;
@@ -206,15 +210,36 @@ fn refresh_all() {
 unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         ctx::WM_TICK => {
-            let a = with(&DOCK, |d| d.tick()).unwrap_or(false);
-            let b = with(&LAUNCHER, |l| l.tick()).unwrap_or(false);
-            let c = with(&PANEL, |p| p.tick()).unwrap_or(false);
-            let d = with(&HUD, |h| h.tick()).unwrap_or(false);
-            let e = with(&BANNER, |h| h.tick()).unwrap_or(false);
-            let f = with(&OVERVIEW, |h| h.tick()).unwrap_or(false);
-            let g = with(&PALETTE, |h| h.tick()).unwrap_or(false);
+            ctx::timed_frame();
+            let a = ctx::timed("dock", || with(&DOCK, |d| d.tick()).unwrap_or(false));
+            let b = ctx::timed("search", || with(&LAUNCHER, |l| l.tick()).unwrap_or(false));
+            let c = ctx::timed("panel", || with(&PANEL, |p| p.tick()).unwrap_or(false));
+            let d = ctx::timed("hud", || with(&HUD, |h| h.tick()).unwrap_or(false));
+            let e = ctx::timed("banner", || with(&BANNER, |h| h.tick()).unwrap_or(false));
+            let f = ctx::timed("overview", || with(&OVERVIEW, |h| h.tick()).unwrap_or(false));
+            let g = ctx::timed("palette", || with(&PALETTE, |h| h.tick()).unwrap_or(false));
+            let i = ctx::timed("switcher", || with(&SWITCHER, |h| h.tick()).unwrap_or(false));
+            let j = ctx::timed("bar", || with(&BAR, |h| h.tick()).unwrap_or(false));
+            let k = ctx::timed("desktop", || with(&DESKTOP, |h| h.tick()).unwrap_or(false));
             mark_panel();
-            ctx::tick_done(a || b || c || d || e || f || g);
+            let l = ctx::timed("genie", genie::tick);
+            let n = ctx::timed("pointer", pointer::tick);
+            ctx::tick_done(a || b || c || d || e || f || g || i || j || k || l || n);
+            LRESULT(0)
+        }
+        WM_INPUT => {
+            pointer::input(lp);
+            DefWindowProcW(h, m, wp, lp)
+        }
+        genie::WM_MINIMIZE => {
+            wins::minimize(HWND(wp.0 as _));
+            LRESULT(0)
+        }
+        m if m == shell_hook() => {
+            // HSHELL_FLASH: a program asks for attention
+            if wp.0 == 0x8006 {
+                with(&DOCK, |d| d.attention(HWND(lp.0 as _)));
+            }
             LRESULT(0)
         }
         panel::WM_PANEL => {
@@ -415,6 +440,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
                 T_WINS => {
                     refresh_all();
+                    genie::note(GetForegroundWindow());
                     tray::front();
                     winui::sweep();
                     let ours = with(&LAUNCHER, |l| l.is_open()).unwrap_or(false) || with(&PANEL, |p| p.page()).flatten().is_some();
@@ -500,6 +526,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         // taskkill tanpa /f: keluar dengan rapi (appbar dilepas)
         WM_SETTINGCHANGE => {
+            // new pointers were chosen in Windows: put the ones from Rusted back on top
+            if wp.0 as u32 == SPI_SETCURSORS.0 {
+                pointer::apply(true);
+            }
             // Windows switched light/dark: follow it when the theme is "Match Windows"
             if cfg::s("theme") == "system" {
                 cfg::apply();
@@ -566,6 +596,11 @@ pub fn bridge() -> u32 {
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("Rusted.Alarms")) })
 }
 
+fn shell_hook() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) })
+}
+
 fn taskbar_created() -> u32 {
     static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
@@ -589,6 +624,8 @@ fn settings_changed() {
 
 /// Options that live in main: hotkeys, keyboard hook, taskbar, Vane, redirects
 fn apply_options() {
+    genie::apply();
+    pointer::apply(false);
     let msg = ctx::msg_hwnd();
     WIN_LAUNCHER.store(cfg::b("win_key_launcher"), Ordering::Relaxed);
     WIN_E.store(cfg::b("redirect_explorer") || ctx::shell(), Ordering::Relaxed);
@@ -839,7 +876,15 @@ fn replace_panel(u: winui::Ui) {
 }
 
 unsafe extern "system" fn win_event(_h: HWINEVENTHOOK, ev: u32, hwnd: HWND, idobj: i32, idchild: i32, _t: u32, _ms: u32) {
+    if ev == EVENT_SYSTEM_MOVESIZEEND {
+        genie::note(hwnd);
+        return;
+    }
+    if ev == EVENT_SYSTEM_MINIMIZESTART && idobj == OBJID_WINDOW.0 && wins::is_app_window(hwnd) {
+        genie::minimized(hwnd, dock::target(hwnd));
+    }
     if ev == EVENT_SYSTEM_FOREGROUND {
+        genie::note(hwnd);
         if let Some(u) = winui::front(hwnd) {
             // after the Windows one has closed
             PANEL_NEXT.store(u as u32 + 1, Ordering::Relaxed);
@@ -931,6 +976,10 @@ fn back_to_explorer() {
         let _ = std::process::Command::new(format!("{windir}\\explorer.exe")).spawn();
     }
     unsafe { PostQuitMessage(0) };
+}
+
+unsafe extern "system" fn plain_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, wp, lp)
 }
 
 fn register(name: PCWSTR, proc_: WNDPROC) {
@@ -1093,6 +1142,8 @@ fn main() {
             prev(info);
             integrate::restore_taskbar();
             winui::restore();
+            genie::restore_effect();
+            pointer::rescue();
             if shell {
                 let _ = std::process::Command::new("explorer.exe").spawn();
             }
@@ -1110,6 +1161,7 @@ fn main() {
     register(w!("RustedBanner"), Some(banner_proc));
     register(w!("RustedOverview"), Some(overview_proc));
     register(w!("RustedPalette"), Some(palette_proc));
+    register(w!("RustedGenie"), Some(plain_proc));
     if !shell {
         startup::ensure_autostart();
     }
@@ -1132,6 +1184,7 @@ fn main() {
     let banner = make(w!("RustedBanner"), overlay);
     let over = make(w!("RustedOverview"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
     let pal = make(w!("RustedPalette"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    genie::start(make(w!("RustedGenie"), overlay | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP));
     BANNER.with(|c| *c.borrow_mut() = Some(Banner::new(banner)));
     OVERVIEW.with(|c| *c.borrow_mut() = Some(Overview::new(over)));
     PALETTE.with(|c| *c.borrow_mut() = Some(Palette::new(pal)));
@@ -1160,10 +1213,11 @@ fn main() {
                 std::thread::spawn(startup::run_startup_apps);
             }
         }
-        for (a, b) in [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), (EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED)] {
+        for (a, b) in [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), (EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED)] {
             hooks.push(SetWinEventHook(a, b, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
         }
         let _ = RegisterHotKey(Some(msg), HK_EMERGENCY, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_E.0 as u32);
+        let _ = RegisterShellHookWindow(msg);
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(msg);
         let _ = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(msg.0), &BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
         SetTimer(Some(msg), T_CLOCK, 1000, None);
@@ -1178,6 +1232,8 @@ fn main() {
         }
 
         tray::stop();
+        genie::release();
+        pointer::release();
         winui::restore();
         with(&BAR, |b| b.release());
         with(&DOCK, |d| d.release());

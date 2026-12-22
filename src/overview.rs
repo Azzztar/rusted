@@ -2,7 +2,7 @@
 //! the virtual desktops on top. The previews are drawn by Windows itself, so they cost almost nothing.
 use crate::cfg;
 use crate::ctx;
-use crate::gfx::{self, alpha, ease_out, Align, Surface, ACCENT, FG};
+use crate::gfx::{self, alpha, Align, Surface, ACCENT, FG};
 use crate::reg::{self, Root};
 use crate::wins::{self, Win};
 use std::time::Instant;
@@ -214,7 +214,7 @@ impl Overview {
         if self.surf.is_some() && self.closing.is_none() {
             self.closing = Some((Instant::now(), pick));
             if let Some(i) = pick.and_then(|p| self.items.get(p)) {
-                wins::activate(i.win.hwnd);
+                wins::activate_now(i.win.hwnd);
             }
             ctx::animate();
         }
@@ -240,10 +240,10 @@ impl Overview {
     }
 
     fn progress(&self) -> f32 {
-        let d = |t: Instant, s: f32| ease_out(t.elapsed().as_secs_f32() / cfg::dur(s).max(0.001));
+        let d = |t: Instant, s: f32| gfx::ease_out(t.elapsed().as_secs_f32() / cfg::dur_of("anim_overview", s).max(0.001));
         match self.closing {
-            Some((t, _)) => 1.0 - d(t, 0.2),
-            None => d(self.shown, 0.26),
+            Some((t, _)) => 1.0 - d(t, 0.24),
+            None => d(self.shown, 0.38),
         }
     }
 
@@ -252,13 +252,13 @@ impl Overview {
             return false;
         }
         if let Some((t, _)) = self.closing {
-            if t.elapsed().as_secs_f32() >= cfg::dur(0.2) {
+            if t.elapsed().as_secs_f32() >= cfg::dur_of("anim_overview", 0.24) {
                 self.finish();
                 return false;
             }
         }
         self.render();
-        self.closing.is_some() || self.shown.elapsed().as_secs_f32() < cfg::dur(0.3)
+        self.closing.is_some() || self.shown.elapsed().as_secs_f32() < cfg::dur_of("anim_overview", 0.42)
     }
 
     pub fn render(&mut self) {

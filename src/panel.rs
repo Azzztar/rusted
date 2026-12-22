@@ -342,7 +342,7 @@ impl Panel {
             return false;
         }
         if let Some(c) = self.closing {
-            if c.elapsed().as_secs_f32() >= cfg::dur(0.13) {
+            if c.elapsed().as_secs_f32() >= cfg::dur_of("anim_panels", 0.13) {
                 self.finish_hide();
                 return false;
             }
@@ -350,7 +350,7 @@ impl Panel {
             return true;
         }
         self.render();
-        self.shown.elapsed().as_secs_f32() < cfg::dur(0.2)
+        appkit::moving() || self.shown.elapsed().as_secs_f32() < cfg::dur_of("anim_panels", 0.34)
     }
 
     /// A worker finished
@@ -428,15 +428,21 @@ impl Panel {
         let (gx, gy, gw, gh) = self.geom;
         if surf.begin(gw, gh).is_ok() {
             let t = match self.closing {
-                Some(c) => 1.0 - ease_out(c.elapsed().as_secs_f32() / cfg::dur(0.13).max(0.001)),
-                None => ease_out(self.shown.elapsed().as_secs_f32() / cfg::dur(0.2).max(0.001)),
+                Some(c) => 1.0 - ease_out(c.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.13).max(0.001)),
+                None => ease_out(self.shown.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.34).max(0.001)),
             };
             let s = &mut surf;
             s.opacity = t;
             self.hits.clear();
             self.sliders.clear();
-            let y = M - (1.0 - t) * 8.0;
+            let y = M;
             let (w, h) = self.size;
+            // grows out of its menu bar item
+            let grow = match self.closing {
+                Some(_) => 0.96 + 0.04 * t,
+                None => 0.86 + 0.14 * crate::gfx::spring(self.shown.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.34).max(0.001)),
+            };
+            s.zoom((self.anchor.0 - gx) as f32 / self.k, M, grow);
             popup::backdrop(s, M, y, w, h, 14.0);
             let (x, y, w) = (M + PAD, y + PAD, w - PAD * 2.0);
             match page {
@@ -449,6 +455,7 @@ impl Panel {
                 Page::Snap => self.draw_snap(s, x, y, w),
             }
             s.opacity = 1.0;
+            s.shift(0.0, 0.0);
             surf.present(self.hwnd, gx, gy, gw, gh);
         }
         self.surf = Some(surf);
@@ -539,7 +546,7 @@ impl Panel {
         let present = wifi.as_ref().map(|w| w.present).unwrap_or(false);
         let op = s.opacity;
         if present {
-            appkit::toggle(s, x + w - 40.0, y + 2.0, if on { 1.0 } else { 0.0 }, true);
+            appkit::switch(s, "panel-wifi", x + w - 40.0, y + 2.0, on, true);
             s.opacity = op;
             self.hits.add(WIFI_SWITCH, x + w - 44.0, y, 48.0, 28.0);
         }
@@ -1151,6 +1158,7 @@ pub struct Hud {
     surf: Option<Surface>,
     k: f32,
     until: Instant,
+    from: Instant,
     on: bool,
     level: f32,
     vol: Option<(f32, bool)>,
@@ -1163,7 +1171,7 @@ const HUD_HOLD: f32 = 1.4;
 
 impl Hud {
     pub fn new(hwnd: HWND) -> Self {
-        Hud { hwnd, surf: None, k: ctx::scale(), until: Instant::now(), on: false, level: 0.0, vol: None, bright: None, last: Instant::now() }
+        Hud { hwnd, surf: None, k: ctx::scale(), until: Instant::now(), from: Instant::now(), on: false, level: 0.0, vol: None, bright: None, last: Instant::now() }
     }
 
     pub fn show(&mut self) {
@@ -1187,6 +1195,7 @@ impl Hud {
             self.k = ctx::scale();
             self.surf = Surface::new(self.k).ok();
             self.on = true;
+            self.from = Instant::now();
             self.level = self.target();
             self.render();
             unsafe {
@@ -1221,7 +1230,7 @@ impl Hud {
         let t = self.target();
         let moving = ui::approach(&mut self.level, t, 22.0, dt);
         let past = Instant::now().saturating_duration_since(self.until).as_secs_f32();
-        if past > cfg::dur(0.25) {
+        if past > cfg::dur_of("anim_panels", 0.25) {
             self.on = false;
             self.surf = None;
             unsafe {
@@ -1230,7 +1239,7 @@ impl Hud {
             return false;
         }
         self.render();
-        moving || past > 0.0
+        moving || past > 0.0 || self.from.elapsed().as_secs_f32() < cfg::dur_of("anim_panels", 0.4)
     }
 
     fn render(&mut self) {
@@ -1241,13 +1250,16 @@ impl Hud {
         let gx = mon.right - gw + ((M - 12.0) * k) as i32;
         let gy = mon.top + ((crate::bar::space() + 10.0 - M) * k) as i32;
         let past = Instant::now().saturating_duration_since(self.until).as_secs_f32();
-        let op = 1.0 - (past / cfg::dur(0.25).max(0.001)).clamp(0.0, 1.0);
+        let op = 1.0 - (past / cfg::dur_of("anim_panels", 0.25).max(0.001)).clamp(0.0, 1.0);
+        let pop = self.from.elapsed().as_secs_f32() / cfg::dur_of("anim_panels", 0.36).max(0.001);
+        let op = op * ease_out(pop * 1.6);
         let (vol, level, hwnd, bright) = (self.vol, self.level, self.hwnd, self.bright);
         let Some(s) = self.surf.as_mut() else { return };
         if s.begin(gw, gh).is_err() {
             return;
         }
         s.opacity = op;
+        s.zoom(M + w, M, if past > 0.0 { 0.94 + 0.06 * op } else { 0.88 + 0.12 * crate::gfx::spring(pop) });
         popup::backdrop(s, M, M, w, h, 18.0);
         s.text(if bright.is_some() { "Display" } else { "Sound" }, M + 18.0, M + 8.0, 120.0, 20.0, 12.5, 600, FG, Align::L);
         let label = match vol {
@@ -1263,6 +1275,7 @@ impl Hud {
             s.rrect(bx, M + 39.0, (bw * level).max(6.0), 6.0, 3.0, FG);
         }
         s.opacity = 1.0;
+        s.shift(0.0, 0.0);
         s.present(hwnd, gx, gy, gw, gh);
     }
 

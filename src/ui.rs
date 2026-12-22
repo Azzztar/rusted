@@ -37,12 +37,22 @@ pub fn approach(v: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
     }
 }
 
+/// Content that is scrolled past its end gives way a little and springs back
+pub fn rubber(pull: f32, extra: f32, max: f32) -> f32 {
+    if extra == 0.0 || max <= 0.0 || !cfg::anim("anim_scroll") {
+        return pull;
+    }
+    (pull + extra * 0.55).clamp(-80.0, 80.0)
+}
+
 pub struct Kit {
     pub hits: Hits,
     pub hover: Option<u32>,
     fades: HashMap<u32, f32>,
     pub scroll: f32,
     pub scroll_to: f32,
+    /// how far the content is pulled past its end
+    pull: f32,
     pub content_h: f32,
     pub view_h: f32,
     /// sidebar highlight position (animated) and target
@@ -65,6 +75,7 @@ impl Default for Kit {
             fades: HashMap::new(),
             scroll: 0.0,
             scroll_to: 0.0,
+            pull: 0.0,
             content_h: 0.0,
             view_h: 0.0,
             sel_y: 0.0,
@@ -90,7 +101,7 @@ impl Kit {
 
     /// Entrance progress of the current page (0..1)
     pub fn page_t(&self) -> f32 {
-        let d = cfg::dur(0.28);
+        let d = cfg::dur_of("anim_pages", 0.3);
         if d <= 0.0 {
             1.0
         } else {
@@ -121,7 +132,12 @@ impl Kit {
         });
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll_to = self.scroll_to.clamp(0.0, max);
-        moving |= approach(&mut self.scroll, self.scroll_to, 16.0, dt);
+        moving |= approach(&mut self.pull, 0.0, 9.0, dt);
+        if cfg::anim("anim_scroll") {
+            moving |= approach(&mut self.scroll, self.scroll_to + self.pull, 16.0, dt);
+        } else {
+            self.scroll = self.scroll_to;
+        }
         moving |= approach(&mut self.sel_y, self.sel_to, 18.0, dt);
         moving |= self.page_t() < 1.0;
         moving
@@ -158,7 +174,9 @@ impl Kit {
     pub fn wheel(&mut self, wp: WPARAM) {
         let d = ((wp.0 >> 16) & 0xffff) as i16 as f32 / 120.0;
         let max = (self.content_h - self.view_h).max(0.0);
-        self.scroll_to = (self.scroll_to - d * 96.0).clamp(0.0, max);
+        let to = self.scroll_to - d * 96.0;
+        self.scroll_to = to.clamp(0.0, max);
+        self.pull = rubber(self.pull, to - self.scroll_to, max);
         ctx::animate();
     }
 

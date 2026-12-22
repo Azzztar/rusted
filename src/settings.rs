@@ -16,9 +16,11 @@ const SIDE_W: f32 = 236.0;
 const PAD: f32 = 32.0;
 
 /// Name, sign, the two colors of its icon, and what the page is for
-const PAGES: [(&str, char, u32, u32, &str); 13] = [
+const PAGES: [(&str, char, u32, u32, &str); 15] = [
     ("General", '\u{E713}', 0x8e8e96, 0x5a5a62, "Startup, the Windows taskbar and shortcuts."),
     ("Appearance", '\u{E790}', 0xc57bff, 0x7a35d9, "Colors, text and style across Rusted."),
+    ("Animation", '\u{E768}', 0xff9d6b, 0xe0413f, "What moves in Rusted, and how fast."),
+    ("Pointer", '\u{E962}', 0x8aa0b8, 0x3f5268, "The look and size of the mouse pointer."),
     ("Menu Bar", '\u{E8A0}', 0x4db5ff, 0x0a6cf0, "The bar at the top of the screen."),
     ("Dock", '\u{E8FC}', 0xffa14a, 0xe8590c, "Size, style and contents of the Dock."),
     ("Search", '\u{E721}', 0x4fd6b0, 0x0f8f6e, "How Search looks and where it opens."),
@@ -54,6 +56,19 @@ const DESKTOP_COLORS: &[(u32, &str)] = &[
     (0x3b2a1a, "Coffee"),
     (0x0b3954, "Ocean"),
     (0x5a5a5e, "Slate"),
+];
+
+const POINTER_COLORS: &[(u32, &str)] = &[
+    (0x000000, "Black"),
+    (0xffffff, "White"),
+    (0x0a84ff, "Blue"),
+    (0xbf5af2, "Purple"),
+    (0xff375f, "Pink"),
+    (0xff453a, "Red"),
+    (0xff9f0a, "Orange"),
+    (0xffd60a, "Yellow"),
+    (0x30d158, "Green"),
+    (0x64d2ff, "Teal"),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,8 +136,8 @@ const H_PIN: u32 = 500_000;
 
 fn page(i: usize) -> Vec<Row> {
     use Ctl::*;
-    match i {
-        0 => vec![
+    match PAGES[i].0 {
+        "General" => vec![
             head("Startup"),
             row("Start Rusted when you sign in", "The menu bar and Dock appear on top of Explorer every time you sign in.", Custom(C_STARTUP)),
             row("Use Rusted as the Windows shell", "Explorer is not started at sign-in; Rusted provides the desktop, Dock and menu bar. Press Ctrl+Alt+Shift+E at any time to start Explorer again.", Custom(C_SHELL)),
@@ -135,7 +150,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Windows Tweaks", "Privacy, services, built-in apps and startup apps.", Button(B_TWEAKS, "Open")),
             row("Reset all settings", "Every Rusted setting returns to its default value. Dock contents are kept.", Button(B_RESET, "Reset\u{2026}")),
         ],
-        1 => vec![
+        "Appearance" => vec![
             head("Theme"),
             row("Color mode", "Applies to the menu bar, Dock, Search and every Rusted app.", Pics("theme", &[("dark", "Dark"), ("light", "Light"), ("midnight", "Midnight"), ("graphite", "Graphite"), ("system", "Auto")])),
             row("Accent color", "Used for selections, buttons, sliders and highlights.", Swatch("accent", ACCENTS)),
@@ -145,10 +160,46 @@ fn page(i: usize) -> Vec<Row> {
             row("Text size", "Scales all text in Rusted.", Slider("font_scale", 0.85, 1.25, 0.05, Unit::Pct)),
             head("Style"),
             row("Corner roundness", "From square corners to very round ones.", Slider("corners", 0.0, 2.0, 0.1, Unit::Times)),
-            row("Animation speed", "Set to 0 to turn animations off.", Slider("anim_speed", 0.0, 3.0, 0.25, Unit::Times)),
             row("Windows personalization", "Wallpaper, colors and themes for Windows itself.", Button(B_PERSONALIZE, "Open")),
         ],
-        2 => vec![
+        "Animation" => vec![
+            head("Animation"),
+            row("Animations", "Turns every animation in Rusted on or off at once.", Toggle("anim_on")),
+            row("Speed", "Higher is faster.", Slider("anim_speed", 0.25, 3.0, 0.25, Unit::Times)),
+            head("Windows"),
+            row("Minimize windows using", "Applies to every program while Rusted runs. Point at a picture to play it. None also rests the animations that Windows plays when windows open and close.", Pics("anim_minimize", &[("genie", "Genie"), ("scale", "Scale"), ("windows", "Windows"), ("none", "None")])),
+            row("Show Desktop", "Windows glide past the sides of the screen and come back.", Toggle("anim_desktop")),
+            row("Full-size windows", "Rusted windows grow and shrink smoothly with the green button.", Toggle("anim_zoom")),
+            row("Task View", "Windows fly to their place in the overview.", Toggle("anim_overview")),
+            row("App switcher", "The panel fades in and the highlight slides.", Toggle("anim_switcher")),
+            head("Dock and Menu Bar"),
+            row("Magnification", "Icons grow as the pointer moves over them.", Toggle("dock_magnify")),
+            row("Bounce when opening apps", "The icon hops until the app shows its window.", Toggle("dock_bounce")),
+            row("Bounce for attention", "The icon hops three times when an app needs you.", Toggle("anim_attention")),
+            row("Puff of smoke", "Shown where an icon is removed from the Dock.", Toggle("anim_poof")),
+            row("Slide in at startup", "The menu bar comes down and the Dock comes up.", Toggle("anim_start")),
+            head("Panels and Menus"),
+            row("Search", "", Toggle("anim_search")),
+            row("Menus and dialogs", "", Toggle("anim_menus")),
+            row("Control Center and panels", "", Toggle("anim_panels")),
+            row("Notifications", "", Toggle("anim_banner")),
+            head("Inside Apps"),
+            row("Page changes", "", Toggle("anim_pages")),
+            row("Smooth scrolling", "", Toggle("anim_scroll")),
+            row("Switches and tabs", "", Toggle("anim_controls")),
+            row("Background changes", "", Toggle("anim_wallpaper")),
+        ],
+        "Pointer" => vec![
+            head("Pointer"),
+            row("Style", "Used by every program while Rusted runs. Your Windows pointers return when Rusted closes.", Pics("pointer_style", crate::pointer::STYLES)),
+            row("Size", "", Slider("pointer_size", 1.0, 4.0, 0.1, Unit::Times)),
+            row("Shadow", "", Toggle("pointer_shadow")),
+            row("Shake to find", "", Toggle("pointer_shake")),
+            head("Custom Colors"),
+            row("Fill", "Choosing a color selects the Custom style.", Swatch("pointer_fill", POINTER_COLORS)),
+            row("Outline", "", Swatch("pointer_line", POINTER_COLORS)),
+        ],
+        "Menu Bar" => vec![
             head("Menu Bar"),
             row("Show the menu bar", "", Toggle("bar_show")),
             row("Height", "", Slider("bar_height", 22.0, 44.0, 1.0, Unit::Px)),
@@ -174,7 +225,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Use 24-hour time", "", Toggle("bar_24h")),
             row("Show seconds", "", Toggle("bar_seconds")),
         ],
-        3 => vec![
+        "Dock" => vec![
             head("Look"),
             row("Style", "", Pics("dock_style", &[("glass", "Frosted"), ("solid", "Black"), ("light", "White"), ("clear", "Clear"), ("accent", "Accent")])),
             row("Same shape for every icon", "Each app sits on an even rounded plate, like Rusted's own apps.", Toggle("dock_uniform")),
@@ -208,11 +259,10 @@ fn page(i: usize) -> Vec<Row> {
             head("Windows Taskbar"),
             row("Hide the Windows taskbar", "The Dock takes its place.", Toggle("hide_taskbar")),
             row("Show Desktop button", "A slim handle at the end of the Dock.", Toggle("dock_desktop")),
-            head("Animation"),
+            head("Pointing"),
             row("Show app names on hover", "", Toggle("dock_labels")),
-            row("Bounce when opening apps", "", Toggle("dock_bounce")),
         ],
-        4 => vec![
+        "Search" => vec![
             head("Search"),
             row("Width", "", Slider("launcher_width", 480.0, 1000.0, 10.0, Unit::Px)),
             row("Number of results", "", Slider("launcher_rows", 3.0, 14.0, 1.0, Unit::Rows)),
@@ -220,7 +270,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Dim the screen", "Darkens everything behind Search while it is open.", Toggle("launcher_dim")),
             row("Show the Run row", "The last result runs the typed text as a command, path or web address.", Toggle("launcher_run_row")),
         ],
-        5 => vec![
+        "Desktop" => vec![
             head("Desktop"),
             row("Use the Rusted desktop", "Rusted draws the desktop and its right-click menu instead of Windows.", Toggle("desktop_replace")),
             row("Show icons on the desktop", "", Toggle("desktop_icons")),
@@ -231,7 +281,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Color", "Used for the Color background and around pictures that do not fill the screen.", Swatch("desktop_color", DESKTOP_COLORS)),
             row("Use the picture as the Windows wallpaper", "Applies the chosen picture and fit to Windows as well.", Button(B_WALLPAPER, "Apply")),
         ],
-        6 => vec![
+        "Default Apps" => vec![
             head("Replace Windows Apps"),
             row("Open folders with Files", "Folders, drives, Win+E and the File Explorer shortcut open Rusted Files. The Recycle Bin opens in Files too.", Toggle("redirect_explorer")),
             row("Replace Notepad with Notes", "When Notepad starts, Rusted Notes opens the same file instead. Works while Rusted is running.", Toggle("redirect_notepad")),
@@ -263,7 +313,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Show Rusted in \u{201C}Open with\u{201D}", "Text files open in Notes and pictures in Photos when you choose Rusted.", Custom(C_ASSOC)),
             row("Make Rusted the default app", "Right-click a file, choose Open with > Choose another app, select Rusted and then Always. Windows allows default apps to be changed only this way.", Button(B_DEFAULTS, "Default Apps")),
         ],
-        7 => vec![
+        "Files" => vec![
             head("Files"),
             row("Default view", "", Seg("files_view", &[("list", "List"), ("grid", "Icons")])),
             row("Open new windows in", "", Seg("files_start", &[("home", "Home"), ("thispc", "This PC"), ("desktop", "Desktop"), ("downloads", "Downloads"), ("documents", "Documents")])),
@@ -275,25 +325,25 @@ fn page(i: usize) -> Vec<Row> {
             row("Show picture previews", "Pictures show a thumbnail in icon view.", Toggle("files_preview_images")),
             row("Ask before moving items to the Recycle Bin", "", Toggle("files_confirm_delete")),
         ],
-        8 => vec![
+        "Notes" => vec![
             head("Notes"),
             row("Font", "", Font("notes_font")),
             row("Font size", "", Slider("notes_size", 8.0, 28.0, 1.0, Unit::Px)),
             row("Word wrap", "Applies to new windows.", Toggle("notes_wrap")),
             row("Show the status bar", "", Toggle("notes_status")),
         ],
-        9 => vec![
+        "Photos" => vec![
             head("Photos"),
             row("Background", "", Seg("photos_bg", &[("black", "Black"), ("gray", "Gray"), ("white", "White"), ("theme", "Theme")])),
             row("Loop through photos", "After the last photo in a folder, continue with the first.", Toggle("photos_loop")),
             row("High-quality scaling", "Smoother pictures while zooming; uses slightly more power.", Toggle("photos_smooth")),
         ],
-        10 => vec![
+        "Calculator" => vec![
             head("Calculator"),
             row("Number format", "", Seg("calc_format", &[("en", "1,234.5"), ("id", "1.234,5"), ("space", "1 234.5"), ("plain", "1234.5")])),
             row("Keep on top", "The Calculator window stays above other windows.", Toggle("calc_ontop")),
         ],
-        11 => {
+        "Updates" => {
             let (text, label) = crate::update::status();
             vec![
                 head("Version"),
@@ -355,6 +405,11 @@ struct Settings {
     hwnd: HWND,
     page: usize,
     scroll: f32,
+    scroll_to: f32,
+    pull: f32,
+    last: std::time::Instant,
+    /// picture under the pointer, and since when
+    play: Option<(u32, std::time::Instant)>,
     content_h: f32,
     hits: Hits,
     hover: Option<u32>,
@@ -377,6 +432,8 @@ impl Settings {
         }
         self.page = p;
         self.scroll = 0.0;
+        self.scroll_to = 0.0;
+        self.pull = 0.0;
         self.rows = page(p);
         crate::ctx::animate();
         appkit::redraw(self.hwnd);
@@ -573,7 +630,12 @@ impl Settings {
             let (r, o) = ((n / 100) as usize, (n % 100) as usize);
             match self.rows.get(r).map(|r| r.ctl.clone()) {
                 Some(Ctl::Seg(key, opts) | Ctl::Pics(key, opts)) => set(key, opts[o].0),
-                Some(Ctl::Swatch(key, list)) => set(key, &format!("{:06x}", list[o].0)),
+                Some(Ctl::Swatch(key, list)) => {
+                    if key.starts_with("pointer_") {
+                        cfg::set("pointer_style", "custom");
+                    }
+                    set(key, &format!("{:06x}", list[o].0))
+                }
                 _ => {}
             }
             return;
@@ -613,8 +675,20 @@ fn set_windows_wallpaper(path: &str, fit: &str) {
 
 impl Settings {
     fn glide(&mut self) -> bool {
-        let mut more = crate::ui::approach(&mut self.pill, self.pill_to, 16.0, 1.0 / 60.0);
-        more |= crate::ui::approach(&mut self.fade, 1.0, 7.0, 1.0 / 60.0);
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = std::time::Instant::now();
+        let mut more = crate::ui::approach(&mut self.pill, self.pill_to, 16.0, dt);
+        more |= crate::ui::approach(&mut self.fade, 1.0, 7.0, dt);
+        more |= crate::ui::approach(&mut self.pull, 0.0, 9.0, dt);
+        if cfg::anim("anim_scroll") {
+            more |= crate::ui::approach(&mut self.scroll, self.scroll_to + self.pull, 16.0, dt);
+        } else {
+            self.scroll = self.scroll_to;
+        }
+        if !cfg::anim("anim_pages") {
+            self.fade = 1.0;
+        }
+        more |= self.play.is_some();
         more
     }
 }
@@ -636,7 +710,7 @@ impl App for Settings {
         s.text("Rusted Settings", 62.0, 18.0, SIDE_W - 70.0, 34.0, 16.0, 700, FG, Align::L);
         let mut y = 72.0;
         for (i, (name, g, c0, c1, _)) in PAGES.iter().enumerate() {
-            if i == 7 || i == 11 {
+            if matches!(*name, "Files" | "Updates") {
                 y += 10.0;
             }
             let sel = i == self.page;
@@ -647,14 +721,14 @@ impl App for Settings {
                     self.pill = y;
                 }
                 let py = self.pill;
-                s.rrect(10.0, py, SIDE_W - 20.0, 34.0, 8.0, alpha(FG, 0.13));
+                s.rrect(10.0, py, SIDE_W - 20.0, 32.0, 8.0, alpha(FG, 0.13));
             } else if hv {
-                s.rrect(10.0, y, SIDE_W - 20.0, 34.0, 8.0, alpha(FG, 0.06));
+                s.rrect(10.0, y, SIDE_W - 20.0, 32.0, 8.0, alpha(FG, 0.06));
             }
-            tile(s, *g, *c0, *c1, 18.0, y + 5.0, 24.0);
-            s.text(name, 54.0, y, SIDE_W - 64.0, 34.0, 13.5, if sel { 600 } else { 400 }, FG, Align::L);
-            self.hits.add(H_PAGE + i as u32, 10.0, y, SIDE_W - 20.0, 34.0);
-            y += 36.0;
+            tile(s, *g, *c0, *c1, 18.0, y + 4.5, 23.0);
+            s.text(name, 54.0, y, SIDE_W - 64.0, 32.0, 13.5, if sel { 600 } else { 400 }, FG, Align::L);
+            self.hits.add(H_PAGE + i as u32, 10.0, y, SIDE_W - 20.0, 32.0);
+            y += 33.0;
         }
 
         // content
@@ -708,12 +782,14 @@ impl App for Settings {
                     }
                     let cur = cfg::s(key);
                     let (pw, gap) = pic_size(cw, opts.len());
-                    let py = y + rh - PIC_H - 38.0;
+                    let per = pics_per_row(cw, opts.len());
+                    let first = y + rh - pics_h(cw, opts.len());
                     for (o, (val, label)) in opts.iter().enumerate() {
-                        let px = x0 + 18.0 + o as f32 * (pw + gap);
+                        let px = x0 + 18.0 + (o % per) as f32 * (pw + gap);
+                        let py = first + (o / per) as f32 * (PIC_H + 38.0);
                         let id = H_OPT + r as u32 * 100 + o as u32;
                         let on = *val == cur;
-                        crate::preview::choice(s, key, val, px, py, pw, PIC_H);
+                        crate::preview::choice(s, key, val, px, py, pw, PIC_H, self.play.filter(|p| p.0 == id).map(|p| p.1.elapsed().as_secs_f32()));
                         s.raw = true;
                         if on {
                             s.rrect_line(px - 3.0, py - 3.0, pw + 6.0, PIC_H + 6.0, 11.0, gfx::accent(), 2.5);
@@ -741,11 +817,16 @@ impl App for Settings {
             let hv = self.hover == Some(id);
             match ctl {
                 Ctl::Toggle(key) => {
-                    appkit::toggle(s, cx + 4.0, cy - 12.0, if cfg::b(key) { 1.0 } else { 0.0 }, true);
+                    let on = key == "anim_on" || PAGES[self.page].0 != "Animation" || cfg::b("anim_on");
+                    let op = s.opacity;
+                    appkit::switch(s, key, cx + 4.0, cy - 12.0, cfg::b(key), on);
+                    s.opacity = op;
                     self.hits.add(id, x0, y, cw, rh);
                 }
                 Ctl::Custom(c) => {
-                    appkit::toggle(s, cx + 4.0, cy - 12.0, if custom_on(c) { 1.0 } else { 0.0 }, true);
+                    let op = s.opacity;
+                    appkit::switch(s, &title, cx + 4.0, cy - 12.0, custom_on(c), true);
+                    s.opacity = op;
                     self.hits.add(id, x0, y, cw, rh);
                 }
                 Ctl::Seg(key, opts) => {
@@ -834,12 +915,19 @@ impl App for Settings {
                 let h = self.hits.at(x, y);
                 if h != self.hover {
                     self.hover = h;
+                    // the pictures of the minimize effects play under the pointer
+                    let film = h.filter(|h| (H_OPT..H_PIN).contains(h)).filter(|h| matches!(self.rows.get(((h - H_OPT) / 100) as usize).map(|r| &r.ctl), Some(Ctl::Pics("anim_minimize", _))));
+                    self.play = film.map(|f| (f, std::time::Instant::now()));
+                    if film.is_some() {
+                        ctx::animate();
+                    }
                     appkit::redraw(hwnd);
                 }
                 Some(LRESULT(0))
             }
             WM_MOUSELEAVE => {
                 self.tracking = false;
+                self.play = None;
                 if self.hover.take().is_some() {
                     appkit::redraw(hwnd);
                 }
@@ -881,12 +969,16 @@ impl App for Settings {
             WM_MOUSEWHEEL => {
                 let d = ((wp.0 >> 16) & 0xffff) as i16 as f32 / 120.0;
                 let h = appkit::content_size(hwnd).1;
-                self.scroll = (self.scroll - d * 60.0).clamp(0.0, self.max_scroll(h));
+                let (to, max) = (self.scroll_to - d * 84.0, self.max_scroll(h));
+                self.scroll_to = to.clamp(0.0, max);
+                self.pull = crate::ui::rubber(self.pull, to - self.scroll_to, max);
+                self.last = std::time::Instant::now();
+                ctx::animate();
                 appkit::redraw(hwnd);
                 Some(LRESULT(0))
             }
             ctx::WM_APPS => {
-                if self.page == 11 {
+                if PAGES[self.page].0 == "Updates" {
                     self.rows = page(self.page);
                 }
                 appkit::redraw(hwnd);
@@ -930,7 +1022,16 @@ const PIC_H: f32 = 68.0;
 /// Width of one picture and the space between two
 fn pic_size(cw: f32, n: usize) -> (f32, f32) {
     let gap = 14.0;
-    (((cw - 36.0 - gap * (n as f32 - 1.0)) / n as f32).min(136.0), gap)
+    let n = pics_per_row(cw, n) as f32;
+    (((cw - 36.0 - gap * (n - 1.0)) / n).min(136.0), gap)
+}
+
+fn pics_per_row(cw: f32, n: usize) -> usize {
+    if n <= 6 { n } else { ((cw - 22.0) / 110.0).floor().clamp(3.0, 7.0) as usize }
+}
+
+fn pics_h(cw: f32, n: usize) -> f32 {
+    n.div_ceil(pics_per_row(cw, n)) as f32 * (PIC_H + 38.0)
 }
 
 /// The control's width decides how much room the text gets
@@ -1006,9 +1107,9 @@ impl Settings {
                 r += 2;
                 continue;
             }
-            let h = if let Ctl::Pics(..) = row.ctl {
+            let h = if let Ctl::Pics(_, o) = row.ctl {
                 let dh = if row.desc.is_empty() { 0.0 } else { s.text_block(&row.desc, 0.0, 0.0, cw - 36.0, 12.5, 400, DIM, false) + 4.0 };
-                42.0 + dh + PIC_H + 38.0
+                42.0 + dh + pics_h(cw, o.len())
             } else {
                 let c = ctl_width(s, &row.ctl, cw);
                 let dh = if row.desc.is_empty() { 0.0 } else { s.text_block(&row.desc, 0.0, 0.0, text_width(cw, c), 12.5, 400, DIM, false) };
@@ -1088,7 +1189,7 @@ impl Settings {
 }
 
 pub fn main(arg: Option<String>) {
-    appkit::run(Spec { kind: Kind::Settings, title: "Rusted Settings".into(), w: 1080.0, h: 760.0, min: (760.0, 480.0), resizable: true }, |hwnd| {
+    appkit::run(Spec { kind: Kind::Settings, title: "Rusted Settings".into(), w: 1080.0, h: 780.0, min: (760.0, 480.0), resizable: true }, |hwnd| {
         // app names and icons for the Dock contents list
         ctx::reload_apps();
         let start = arg
@@ -1103,6 +1204,10 @@ pub fn main(arg: Option<String>) {
             hwnd,
             page: start,
             scroll: 0.0,
+            scroll_to: 0.0,
+            pull: 0.0,
+            last: std::time::Instant::now(),
+            play: None,
             content_h: 0.0,
             hits: Hits::default(),
             hover: None,

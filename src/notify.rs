@@ -327,7 +327,10 @@ impl Banner {
         }
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
-        let moving = ui::approach(&mut self.slide, if self.out { 0.0 } else { 1.0 }, 14.0, dt);
+        let moving = ui::approach(&mut self.slide, if self.out { 0.0 } else { 1.0 }, 11.0, dt);
+        if !cfg::anim("anim_banner") {
+            self.slide = if self.out { 0.0 } else { 1.0 };
+        }
         if self.out && self.slide < 0.02 {
             self.next();
             return self.note.is_some();
@@ -348,9 +351,9 @@ impl Banner {
         if s.begin(gw, gh).is_err() {
             return;
         }
-        let x = M + (1.0 - self.slide) * 60.0;
+        let x = M + (1.0 - self.slide) * (W + 12.0);
         let y = M;
-        s.opacity = self.slide;
+        s.opacity = (self.slide * 2.5).min(1.0);
         popup::backdrop(s, x, y, W, self.h, 18.0);
         draw_icon(s, &n, x + 14.0, y + 14.0, 38.0);
         let tx = x + 64.0;

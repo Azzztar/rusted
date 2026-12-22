@@ -159,6 +159,7 @@ pub fn menu(entries: &[Entry], x: i32, y: i32, above: bool) -> usize {
     CLOSED.with(|c| c.set(false));
     draw(&mut surf, sel, scroll, 1.0);
     let mut chosen = 0;
+    let lively = crate::cfg::anim("anim_menus");
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         crate::wins::activate(h);
@@ -243,6 +244,24 @@ pub fn menu(entries: &[Entry], x: i32, y: i32, above: bool) -> usize {
             }
         }
         let _ = ReleaseCapture();
+        if lively {
+            // the chosen item blinks once, then the menu fades away
+            if chosen > 0 {
+                for (s, ms) in [(None, 45), (sel, 55)] {
+                    draw(&mut surf, s, scroll, 1.0);
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
+            }
+            let (t0, d) = (std::time::Instant::now(), crate::cfg::dur(0.11));
+            loop {
+                let t = t0.elapsed().as_secs_f32() / d;
+                if t >= 1.0 {
+                    break;
+                }
+                draw(&mut surf, sel.filter(|_| chosen > 0), scroll, 1.0 - t);
+                let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            }
+        }
         if GetForegroundWindow() == h && !prev.is_invalid() {
             let _ = SetForegroundWindow(prev);
         }
@@ -312,11 +331,15 @@ pub fn dialog(owner: Option<HWND>, text: &str, buttons: &[&str], cancel: usize) 
     let mut focus = 0usize;
     let mut press: Option<usize> = None;
     let kind = crate::appkit::kind();
+    let look = std::cell::Cell::new((1.0f32, 1.0f32));
     let draw = |surf: &mut Surface, hover: Option<usize>, press: Option<usize>, focus: usize| {
         if surf.begin(wp, hp).is_err() {
             return;
         }
         let s = surf;
+        let (op, grow) = look.get();
+        s.opacity = op;
+        s.zoom(M + w / 2.0, M + ph / 2.0, grow);
         backdrop(s, M, M, w, ph, 16.0);
         let ix = M + (w - 60.0) / 2.0;
         match kind {
@@ -348,6 +371,8 @@ pub fn dialog(owner: Option<HWND>, text: &str, buttons: &[&str], cancel: usize) 
             }
             s.text(buttons[i], bx, by, bw, bh, 13.0, 600, if primary { on_accent() } else { FG }, Align::C);
         }
+        s.opacity = 1.0;
+        s.shift(0.0, 0.0);
         s.present(h, gx, gy, wp, hp);
     };
     let at = |x: f32, y: f32| rects.iter().position(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3);
@@ -356,10 +381,21 @@ pub fn dialog(owner: Option<HWND>, text: &str, buttons: &[&str], cancel: usize) 
         if let Some(o) = owner {
             let _ = EnableWindow(o, false);
         }
+        let d = crate::cfg::dur_of("anim_menus", 0.3);
+        if d > 0.0 {
+            look.set((0.0, 0.9));
+        }
         draw(&mut surf, hover, press, focus);
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         crate::wins::activate(h);
         CLOSED.with(|c| c.set(false));
+        let t0 = std::time::Instant::now();
+        while look.get().0 < 1.0 || look.get().1 != 1.0 {
+            let t = (t0.elapsed().as_secs_f32() / d).min(1.0);
+            look.set((crate::gfx::ease_out(t * 2.0), if t >= 1.0 { 1.0 } else { 0.9 + 0.1 * crate::gfx::spring(t) }));
+            draw(&mut surf, hover, press, focus);
+            let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+        }
         let mut m = MSG::default();
         loop {
             if !GetMessageW(&mut m, None, 0, 0).as_bool() {

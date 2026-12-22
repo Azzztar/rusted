@@ -4,10 +4,12 @@
 use crate::appkit::{self, App, Spec, BG};
 use crate::cfg;
 use crate::ctx;
-use crate::gfx::{self, alpha, rgb, Align, Color, Surface, ACCENT, DIM, FG};
+use crate::gfx::{self, alpha, rgb, Align, Surface, ACCENT, DIM, FG};
 use crate::icons::{self, Kind};
 use crate::reg::{self, Root};
+use crate::sysart::{self as art, data, tell, work};
 use crate::ui::{self, Input, Kit, SIDE_W, T_BODY, T_SMALL};
+use crate::wlan;
 use windows::core::{GUID, HSTRING};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
@@ -50,24 +52,19 @@ const WORDS: [&str; 10] = [
 
 // actions
 const A_NATIVE: u32 = 1;
-const A_DEVICES: u32 = 2;
-const A_TASKMGR: u32 = 3;
 const A_RUSTED: u32 = 4;
 const A_WALLPAPER: u32 = 5;
 const A_UPDATE: u32 = 6;
 const A_TWEAKS: u32 = 7;
-const A_CONTROL: u32 = 8;
 const A_STORAGE_CLEAN: u32 = 9;
 const A_NETCONN: u32 = 10;
 const A_RENAME: u32 = 11;
 const A_SECURITY: u32 = 12;
-const A_DEFAULTS: u32 = 13;
 const A_SOUNDCPL: u32 = 14;
-const A_OPEN_DRIVE: u32 = 15;
 const A_STARTUP: u32 = 16;
-const A_BLUETOOTH: u32 = 17;
-const A_DISPLAY: u32 = 18;
-const A_UNINSTALL: u32 = 19;
+const A_DISKS: u32 = 19;
+const A_HOME: u32 = 20;
+const A_CLOCK: u32 = 21;
 
 // toggles
 const T_DARK_APPS: u32 = 1;
@@ -78,6 +75,8 @@ const T_MUTE: u32 = 5;
 const T_NOTIFICATIONS: u32 = 6;
 const T_ADS: u32 = 7;
 const T_EXT: u32 = 8;
+const T_WIFI: u32 = 9;
+const T_BT: u32 = 10;
 
 // sliders
 const S_VOLUME: u32 = 1;
@@ -86,19 +85,53 @@ const S_BRIGHT: u32 = 2;
 const PERS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 const DWM: &str = "Software\\Microsoft\\Windows\\DWM";
 
+/// A drawn part of a page
+#[derive(Clone)]
+enum Art {
+    Pc,
+    Numbers,
+    Tools,
+    Volume,
+    Monitor,
+    Battery,
+    Dials,
+    /// root, label, total, free, holds Windows
+    Drive(String, String, u64, u64, bool),
+    Route,
+    Speed,
+    Modes,
+    Accents,
+    Walls,
+    Largest,
+    Portrait,
+    Clock,
+    Shields,
+}
+
 #[derive(Clone)]
 enum Item {
     Head(String),
-    Hero { title: String, sub: String, glyph: char, color: u32 },
+    Art(Art),
     Info(String, String),
     Toggle(String, String, u32),
-    Slider(String, u32, f32, String),
-    Seg(String, u32, Vec<&'static str>, usize),
+    Seg(String, Vec<&'static str>, usize),
     Link(String, String, u32, &'static str, String),
-    Meter(String, String, f32, Color, u32, String),
+    /// a choice in a list: sign, name, second line, chosen
+    Pick(char, String, String, bool, Pick),
     App(usize),
     Note(String),
 }
+
+#[derive(Clone)]
+enum Pick {
+    Output(String),
+    Net(Box<wlan::Network>),
+    Nothing,
+}
+
+const TOOLS: [(Kind, &str); 6] = [(Kind::TaskManager, "taskmgr"), (Kind::Devices, "devices"), (Kind::Control, "control"), (Kind::Disks, "disks"), (Kind::Services, "services"), (Kind::Tweaks, "tweaks")];
+
+const ACCENTS: [u32; 10] = [0x0a84ff, 0x5e5ce6, 0xbf5af2, 0xff375f, 0xff453a, 0xff9f0a, 0xffd60a, 0x30d158, 0x64d2ff, 0x8e8e93];
 
 #[derive(Clone)]
 struct InstalledApp {
@@ -127,8 +160,14 @@ struct System {
     drag: Option<u32>,
     volume: f32,
     bright: Option<f32>,
-    wifi: Option<(String, u32)>,
     power_mode: usize,
+    live: art::Live,
+    sound: Option<windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation>,
+    walls: Vec<String>,
+    /// apps by size instead of name
+    by_size: bool,
+    specs: Vec<(&'static str, String)>,
+    beat: u32,
 }
 
 fn win_version() -> (String, String) {
@@ -201,7 +240,7 @@ fn installed_apps() -> Vec<InstalledApp> {
             }
             let icon = reg::sz(root, &p, "DisplayIcon").map(|i| i.split(',').next().unwrap_or("").trim_matches('"').to_string()).unwrap_or_default();
             out.push(InstalledApp {
-                name: name.trim().to_string(),
+                name: name.split(" - ").next().unwrap_or(&name).trim().to_string(),
                 publisher: reg::sz(root, &p, "Publisher").unwrap_or_default(),
                 version: reg::sz(root, &p, "DisplayVersion").unwrap_or_default(),
                 size: reg::dword(root, &p, "EstimatedSize").unwrap_or(0) as u64 * 1024,
@@ -228,6 +267,8 @@ fn toggle_state(id: u32) -> bool {
         T_NOTIFICATIONS => reg::dword(Root::Cu, "Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications", "ToastEnabled") != Some(0),
         T_ADS => reg::dword(Root::Cu, "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "Enabled") == Some(0),
         T_EXT => reg::dword(Root::Cu, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "HideFileExt") == Some(0),
+        T_WIFI => data(|d| d.wifi.as_ref().map(|w| w.on).unwrap_or(false)),
+        T_BT => data(|d| d.bluetooth == Some(Some(true))),
         _ => false,
     }
 }
@@ -331,28 +372,28 @@ pub fn ps(cmd: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-fn netsh_wifi() -> Option<(String, u32)> {
-    use std::os::windows::process::CommandExt;
-    let o = std::process::Command::new("netsh").args(["wlan", "show", "interfaces"]).creation_flags(0x08000000).output().ok()?;
-    let t = String::from_utf8_lossy(&o.stdout).to_string();
-    let mut ssid = None;
-    let mut sig = 0;
-    for l in t.lines() {
-        let l = l.trim();
-        if let Some((k, v)) = l.split_once(':') {
-            let k = k.trim();
-            if k == "SSID" {
-                ssid = Some(v.trim().to_string());
-            } else if k == "Signal" {
-                sig = v.trim().trim_end_matches('%').parse().unwrap_or(0);
-            }
-        }
+const WM_BRIGHT: u32 = WM_APP + 60;
+
+/// Protection and the last installed update. Slow.
+fn safety() {
+    if data(|d| d.safe.is_some()) {
+        return;
     }
-    ssid.filter(|s| !s.is_empty()).map(|s| (s, sig))
+    // productState of the security center: 0x1000 = protection is on
+    let v = ps("$a=@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Where-Object { $_.productState -band 0x1000 }).Count; $d=(New-Object -ComObject Microsoft.Update.AutoUpdate).Results.LastInstallationSuccessDate; \"$a|$(if ($d) { $d.ToString('d MMM yyyy', [cultureinfo]'en-US') })\"").unwrap_or_default();
+    let (a, d) = v.split_once('|').unwrap_or(("0", ""));
+    let d = if d.is_empty() { "Unknown" } else { d };
+    data(|x| x.safe = Some((a != "0", d.to_string())));
 }
 
-const WM_BRIGHT: u32 = WM_APP + 60;
-const WM_WIFI: u32 = WM_APP + 61;
+fn set_wallpaper(p: &str) {
+    let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(wide.as_ptr() as _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    }
+    cfg::set("desktop_image", p);
+    cfg::notify();
+}
 
 impl System {
     fn build(&mut self) {
@@ -360,153 +401,170 @@ impl System {
         let head = |s: &str| Item::Head(s.into());
         let info = |a: &str, b: String| Item::Info(a.into(), b);
         let link = |t: &str, d: &str, id: u32, b: &'static str, target: &str| Item::Link(t.into(), d.into(), id, b, target.into());
-        let (pname, pglyph, pcolor) = PAGES[self.page];
+        let native = |t: &str, d: &str, target: &str| Item::Link(t.into(), d.into(), A_NATIVE, "Windows Settings", target.into());
         match self.page {
             0 => {
-                let (name, ver) = win_version();
-                let host = std::env::var("COMPUTERNAME").unwrap_or_default();
-                v.push(Item::Hero { title: host.clone(), sub: format!("{name}  \u{00B7}  {ver}"), glyph: '\u{E7F8}', color: pcolor });
-                v.push(head("About this PC"));
-                v.push(info("Device name", host));
-                v.push(info("Processor", reg::sz(Root::Lm, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or_default().trim().to_string()));
-                v.push(info("Installed memory", ui::bytes(ram_total())));
-                v.push(info("Windows", name));
-                v.push(info("Version", ver));
-                let up = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
-                v.push(info("Up time", format!("{} days, {} hours, {} minutes", up / 86400, up / 3600 % 24, up / 60 % 60)));
+                v.push(Item::Art(Art::Pc));
+                v.push(Item::Art(Art::Numbers));
                 v.push(head("Tools"));
-                v.push(link("Device Manager", "Hardware and drivers on this PC.", A_DEVICES, "Open", ""));
-                v.push(link("Task Manager", "Apps, processes and performance.", A_TASKMGR, "Open", ""));
-                v.push(link("Control Panel", "Classic settings and tools.", A_CONTROL, "Open", ""));
-                v.push(link("Rename this PC", "Choose a new name for this PC in Windows.", A_RENAME, "Rename\u{2026}", "ms-settings:about"));
-                v.push(link("Notifications", "", A_NATIVE, "Windows Settings", "ms-settings:notifications"));
+                v.push(Item::Art(Art::Tools));
+                v.push(head("General"));
                 v.push(Item::Toggle("Show notifications".into(), "Banners from apps and Windows.".into(), T_NOTIFICATIONS));
+                v.push(native("Notifications for each app", "", "ms-settings:notifications"));
+                let up = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
+                let part = |n: u64, u: &str| (n > 0).then(|| format!("{n} {u}{}", if n == 1 { "" } else { "s" }));
+                let t: Vec<String> = [part(up / 86400, "day"), part(up / 3600 % 24, "hour"), part(up / 60 % 60, "minute")].into_iter().flatten().take(2).collect();
+                v.push(info("Running since the last start", if t.is_empty() { "Less than a minute".into() } else { t.join(", ") }));
+                v.push(link("Rename this PC", "Choose a new name for this PC in Windows.", A_RENAME, "Rename\u{2026}", "ms-settings:about"));
             }
             1 => {
-                v.push(head("Sound"));
-                let out = crate::sys::output_name().unwrap_or_else(|| "No output device".into());
-                v.push(Item::Slider("Volume".into(), S_VOLUME, self.volume, format!("{:.0}%", self.volume * 100.0)));
-                v.push(Item::Toggle("Mute".into(), String::new(), T_MUTE));
-                v.push(info("Output", out));
-                v.push(link("Sound devices", "Choose inputs and outputs, and set levels for each device.", A_SOUNDCPL, "Open", "mmsys.cpl"));
-                v.push(head("Display"));
-                match self.bright {
-                    Some(b) => v.push(Item::Slider("Brightness".into(), S_BRIGHT, b, format!("{:.0}%", b * 100.0))),
-                    None => v.push(Item::Note("Brightness can be changed only on built-in screens.".into())),
+                v.push(Item::Art(Art::Volume));
+                v.push(head("Play sound on"));
+                let out = crate::sys::outputs();
+                if out.is_empty() {
+                    v.push(Item::Pick('\u{E74F}', "No output device".into(), String::new(), false, Pick::Nothing));
                 }
-                v.push(link("Scale, resolution and night light", "", A_DISPLAY, "Windows Settings", "ms-settings:display"));
-                v.push(link("Bluetooth & devices", "Pair headphones, mice, keyboards and printers.", A_BLUETOOTH, "Windows Settings", "ms-settings:bluetooth"));
+                for (id, name, on) in out {
+                    // "Speakers (Realtek Audio)": the device goes on the second line
+                    let (a, b) = name.split_once(" (").map(|(a, b)| (a.to_string(), b.trim_end_matches(')').to_string())).unwrap_or((name.clone(), String::new()));
+                    let l = name.to_lowercase();
+                    let g = if ["head", "ear", "buds", "airpod"].iter().any(|k| l.contains(k)) { '\u{E7F6}' } else if ["hdmi", "display", "monitor", "tv"].iter().any(|k| l.contains(k)) { '\u{E7F4}' } else { '\u{E7F5}' };
+                    v.push(Item::Pick(g, a, b, on, Pick::Output(id)));
+                }
+                v.push(link("All sound devices", "Inputs, levels and formats.", A_SOUNDCPL, "Open", "mmsys.cpl"));
+                v.push(head("Display"));
+                v.push(Item::Art(Art::Monitor));
+                v.push(native("Scale, resolution and night light", "", "ms-settings:display"));
+                v.push(head("Bluetooth"));
+                match data(|d| d.bluetooth) {
+                    Some(None) => v.push(info("Bluetooth", "Not available on this PC".into())),
+                    _ => v.push(Item::Toggle("Bluetooth".into(), String::new(), T_BT)),
+                }
+                v.push(native("Bluetooth devices", "Pair headphones, mice, keyboards and printers.", "ms-settings:bluetooth"));
             }
             2 => {
-                match crate::sys::battery() {
-                    Some((pct, charging)) => {
-                        v.push(Item::Hero { title: format!("{pct}%"), sub: if charging { "Plugged in and charging".into() } else { "On battery".into() }, glyph: '\u{EBA6}', color: if pct <= 20 { 0xff453a } else { 0x30d158 } });
-                        v.push(Item::Meter("Battery level".into(), String::new(), pct as f32 / 100.0, if pct <= 20 { ui::RED } else { ui::GREEN }, 0, String::new()));
-                    }
-                    None => v.push(Item::Hero { title: "Plugged in".into(), sub: "This PC has no battery.".into(), glyph: '\u{E83E}', color: 0x30d158 }),
-                }
+                v.push(Item::Art(Art::Battery));
                 v.push(head("Power mode"));
-                v.push(Item::Seg("Power mode".into(), 1, MODES.iter().map(|m| m.0).collect(), self.power_mode));
-                v.push(Item::Note("Best efficiency saves battery; Best performance makes the PC faster and warmer.".into()));
-                v.push(head("More"));
-                v.push(link("Screen and sleep", "When the screen turns off and the PC sleeps.", A_NATIVE, "Windows Settings", "ms-settings:powersleep"));
-                v.push(link("Battery usage", "Which apps use the most battery.", A_NATIVE, "Windows Settings", "ms-settings:batterysaver-usagedetails"));
+                v.push(Item::Art(Art::Dials));
+                v.push(head("Battery and sleep"));
+                v.push(native("Screen and sleep", "When the screen turns off and the PC sleeps.", "ms-settings:powersleep"));
+                v.push(native("Battery usage", "Which apps use the most battery.", "ms-settings:batterysaver-usagedetails"));
             }
             3 => {
-                v.push(head("Drives"));
-                for (i, (root, label, total, free)) in drives().into_iter().enumerate() {
-                    let used = total.saturating_sub(free);
-                    let t = used as f32 / total.max(1) as f32;
-                    let c = if t > 0.9 { ui::RED } else if t > 0.75 { ui::ORANGE } else { ui::BLUE };
-                    v.push(Item::Meter(format!("{label} ({})", root.trim_end_matches('\\')), format!("{} used of {}  \u{00B7}  {} free", ui::bytes(used), ui::bytes(total), ui::bytes(free)), t, c, A_OPEN_DRIVE + 100 * (i as u32 + 1), root));
+                let sys = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
+                let mut all = drives();
+                all.sort_by_key(|d| !d.0.starts_with(&sys));
+                for (root, label, total, free) in all {
+                    let win = root.starts_with(&sys);
+                    v.push(Item::Art(Art::Drive(root.clone(), format!("{label} ({})", root.trim_end_matches('\\')), total, free, win)));
                 }
                 v.push(head("Free up space"));
                 v.push(link("Disk Cleanup", "Remove temporary files, old updates and the Recycle Bin.", A_STORAGE_CLEAN, "Clean Up\u{2026}", ""));
-                v.push(link("Storage settings", "Storage Sense and cleanup recommendations.", A_NATIVE, "Windows Settings", "ms-settings:storagesense"));
+                v.push(link("Disks and partitions", "Every drive of this PC and how it is divided.", A_DISKS, "Open", ""));
+                v.push(native("Storage Sense", "Let Windows clean up by itself.", "ms-settings:storagesense"));
             }
             4 => {
-                let online = crate::sys::online();
-                let (title, sub) = match (&self.wifi, online) {
-                    (Some((ssid, sig)), _) => (ssid.clone(), format!("Wi-Fi  \u{00B7}  signal {sig}%  \u{00B7}  {}", if online { "Connected to the internet" } else { "No internet" })),
-                    (None, true) => ("Connected".into(), "Connected to the internet".into()),
-                    (None, false) => ("Not connected".into(), "No internet connection".into()),
-                };
-                v.push(Item::Hero { title, sub, glyph: if self.wifi.is_some() { '\u{E701}' } else { '\u{E839}' }, color: if online { 0x0a84ff } else { 0x8e8e93 } });
-                v.push(head("Connections"));
-                v.push(link("Wi-Fi networks", "Choose a network and manage known networks.", A_NATIVE, "Windows Settings", "ms-settings:network-wifi"));
+                v.push(Item::Art(Art::Route));
+                v.push(Item::Art(Art::Speed));
+                let (wifi, busy, error) = data(|d| (d.wifi.clone(), d.busy.clone(), d.error.clone()));
+                if let Some(w) = wifi.filter(|w| w.present) {
+                    v.push(head("Wi-Fi"));
+                    v.push(Item::Toggle("Wi-Fi".into(), String::new(), T_WIFI));
+                    if w.on {
+                        let mut list = w.list.clone();
+                        list.sort_by_key(|n| (!n.connected, std::cmp::Reverse(n.signal)));
+                        for n in list.into_iter().take(10) {
+                            let sub = if busy == n.name { "Connecting\u{2026}".into() } else if n.connected { "Connected".into() } else if n.profile.is_some() { "Saved".into() } else if n.secure { String::new() } else { "Open network".into() };
+                            let g = if n.signal > 70 { '\u{E701}' } else if n.signal > 45 { '\u{E874}' } else if n.signal > 20 { '\u{E873}' } else { '\u{E872}' };
+                            v.push(Item::Pick(g, n.name.clone(), sub, n.connected, Pick::Net(Box::new(n))));
+                        }
+                        if w.blocked {
+                            v.push(Item::Pick('\u{E946}', "Networks cannot be listed".into(), "Windows needs location access for this.".into(), false, Pick::Nothing));
+                        }
+                    }
+                    if !error.is_empty() {
+                        v.push(Item::Note(error));
+                    }
+                }
+                v.push(head("Details"));
+                let ip = art::address();
+                v.push(info("Address in this network", if ip.is_empty() { "None".into() } else { ip }));
                 v.push(link("Network adapters", "Ethernet, Wi-Fi and VPN adapters.", A_NETCONN, "Open", "ncpa.cpl"));
-                v.push(link("VPN", "", A_NATIVE, "Windows Settings", "ms-settings:network-vpn"));
-                v.push(link("Proxy", "", A_NATIVE, "Windows Settings", "ms-settings:network-proxy"));
-                v.push(link("Airplane mode", "", A_NATIVE, "Windows Settings", "ms-settings:network-airplanemode"));
+                v.push(native("VPN", "", "ms-settings:network-vpn"));
+                v.push(native("Proxy", "", "ms-settings:network-proxy"));
+                v.push(native("Airplane mode", "", "ms-settings:network-airplanemode"));
             }
             5 => {
-                v.push(head("Colors"));
-                v.push(Item::Toggle("Dark mode for apps".into(), "Windows apps and many others use dark colors.".into(), T_DARK_APPS));
-                v.push(Item::Toggle("Dark mode for Windows".into(), "Start, the taskbar and notifications.".into(), T_DARK_SYS));
+                v.push(head("Appearance"));
+                v.push(Item::Art(Art::Modes));
+                v.push(head("Accent color"));
+                v.push(Item::Art(Art::Accents));
+                v.push(head("Wallpaper"));
+                v.push(Item::Art(Art::Walls));
+                v.push(link("Choose another picture", "", A_WALLPAPER, "Choose\u{2026}", ""));
+                v.push(head("Windows"));
                 v.push(Item::Toggle("Transparency effects".into(), "Windows and surfaces look translucent.".into(), T_TRANSPARENCY));
                 v.push(Item::Toggle("Accent color on title bars".into(), String::new(), T_ACCENT_TITLES));
-                v.push(head("Background"));
-                v.push(link("Desktop background", "Choose a picture for Windows and the Rusted desktop.", A_WALLPAPER, "Choose\u{2026}", ""));
-                v.push(link("Themes, lock screen and fonts", "", A_NATIVE, "Windows Settings", "ms-settings:personalization"));
-                v.push(head("Rusted"));
-                v.push(link("Rusted appearance", "Theme, accent, font, menu bar and Dock.", A_RUSTED, "Open", "appearance"));
+                v.push(native("Themes, lock screen and fonts", "", "ms-settings:personalization"));
+                v.push(link("Rusted appearance", "Fonts, menu bar, Dock, animation and pointer.", A_RUSTED, "Open", "appearance"));
             }
             6 => {
                 if !self.apps_loaded {
                     self.apps = installed_apps();
                     self.apps_loaded = true;
                 }
-                v.push(head("Manage"));
-                v.push(link("Startup apps", "Apps that start when you sign in.", A_STARTUP, "Open", ""));
-                v.push(link("Default apps", "Choose which apps open files and links.", A_DEFAULTS, "Windows Settings", "ms-settings:defaultapps"));
-                v.push(Item::Head(format!("Installed apps ({})", self.apps.len())));
                 let q = self.search.text.to_lowercase();
-                for (i, a) in self.apps.iter().enumerate() {
-                    if q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q) {
-                        v.push(Item::App(i));
-                    }
+                if q.is_empty() {
+                    v.push(Item::Art(Art::Largest));
+                    v.push(link("Startup apps", "Apps that start when you sign in.", A_STARTUP, "Open", ""));
+                    v.push(native("Default apps", "Choose which apps open files and links.", "ms-settings:defaultapps"));
+                    v.push(head("Installed apps"));
+                    v.push(Item::Seg("Sort by".into(), vec!["Name", "Size"], self.by_size as usize));
                 }
+                let mut list: Vec<usize> = (0..self.apps.len()).filter(|i| q.is_empty() || self.apps[*i].name.to_lowercase().contains(&q) || self.apps[*i].publisher.to_lowercase().contains(&q)).collect();
+                if self.by_size {
+                    list.sort_by_key(|i| std::cmp::Reverse(self.apps[*i].size));
+                }
+                if list.is_empty() {
+                    v.push(Item::Note("No app has that name.".into()));
+                }
+                v.extend(list.into_iter().map(Item::App));
             }
             7 => {
-                let user = std::env::var("USERNAME").unwrap_or_default();
-                v.push(Item::Hero { title: user.clone(), sub: format!("Signed in on {}", std::env::var("COMPUTERNAME").unwrap_or_default()), glyph: '\u{E77B}', color: 0x64d2ff });
-                v.push(head("Account"));
-                v.push(info("User name", user));
-                v.push(info("Profile folder", std::env::var("USERPROFILE").unwrap_or_default()));
-                v.push(link("Your info and picture", "", A_NATIVE, "Windows Settings", "ms-settings:yourinfo"));
-                v.push(link("Sign-in options", "Windows Hello, PIN and password.", A_NATIVE, "Windows Settings", "ms-settings:signinoptions"));
-                v.push(link("Other users", "", A_NATIVE, "Windows Settings", "ms-settings:otherusers"));
+                v.push(Item::Art(Art::Portrait));
+                v.push(native("Your info and picture", "", "ms-settings:yourinfo"));
+                v.push(native("Sign-in options", "Windows Hello, PIN and password.", "ms-settings:signinoptions"));
+                v.push(native("Other users", "", "ms-settings:otherusers"));
+                v.push(link("Home folder", "Documents, pictures and other files of this account.", A_HOME, "Open", ""));
             }
             8 => {
-                let mut tz = windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION::default();
-                unsafe {
-                    let _ = windows::Win32::System::Time::GetDynamicTimeZoneInformation(&mut tz);
-                }
-                let zone = String::from_utf16_lossy(&tz.TimeZoneKeyName[..tz.TimeZoneKeyName.iter().position(|c| *c == 0).unwrap_or(0)]);
-                v.push(Item::Hero { title: crate::sys::clock(), sub: zone.clone(), glyph: '\u{E775}', color: 0x5e5ce6 });
-                v.push(head("Time"));
-                v.push(info("Time zone", zone));
-                v.push(info("Bias", format!("UTC{:+}", -tz.Bias / 60)));
-                v.push(link("Date and time", "Set the time zone and sync the clock.", A_NATIVE, "Windows Settings", "ms-settings:dateandtime"));
+                v.push(Item::Art(Art::Clock));
+                v.push(native("Date and time", "Set the time zone and sync the clock.", "ms-settings:dateandtime"));
+                v.push(link("World clock and alarms", "", A_CLOCK, "Open", ""));
                 v.push(head("Language"));
-                v.push(info("Display language", reg::sz(Root::Cu, "Control Panel\\International", "LocaleName").unwrap_or_default()));
-                v.push(link("Language and region", "", A_NATIVE, "Windows Settings", "ms-settings:regionlanguage"));
-                v.push(link("Typing and keyboard", "", A_NATIVE, "Windows Settings", "ms-settings:typing"));
+                v.push(info("Region format", reg::sz(Root::Cu, "Control Panel\\International", "LocaleName").unwrap_or_default()));
+                v.push(native("Language and region", "", "ms-settings:regionlanguage"));
+                v.push(native("Typing and keyboard", "", "ms-settings:typing"));
             }
             _ => {
+                v.push(Item::Art(Art::Shields));
+                v.push(link("Windows Security", "Virus protection, firewall and device security.", A_SECURITY, "Open", "windowsdefender:"));
+                v.push(link("Windows Update", "Download and install the latest updates.", A_UPDATE, "Check Now", "ms-settings:windowsupdate-action"));
+                v.push(native("Update history", "", "ms-settings:windowsupdate-history"));
+                let used = art::recent_use();
+                if !used.is_empty() {
+                    v.push(head("Recently used"));
+                    for (g, app, what, when) in used {
+                        v.push(Item::Pick(g, app, format!("{what}, {}", when.to_lowercase()), false, Pick::Nothing));
+                    }
+                }
                 v.push(head("Privacy"));
                 v.push(Item::Toggle("Turn off the advertising ID".into(), "Apps cannot use it for personalized ads.".into(), T_ADS));
                 v.push(Item::Toggle("Show file name extensions".into(), "Files show their full name, such as photo.jpg.".into(), T_EXT));
+                v.push(native("App permissions", "Camera, microphone and location.", "ms-settings:privacy"));
                 v.push(link("More privacy switches", "Telemetry, ads, Copilot and background apps.", A_TWEAKS, "Windows Tweaks", ""));
-                v.push(link("App permissions", "Camera, microphone and location.", A_NATIVE, "Windows Settings", "ms-settings:privacy"));
-                v.push(head("Security"));
-                v.push(link("Windows Security", "Virus protection, firewall and device security.", A_SECURITY, "Open", "windowsdefender:"));
-                v.push(head("Windows Update"));
-                v.push(link("Check for updates", "Download and install the latest updates.", A_UPDATE, "Check Now", "ms-settings:windowsupdate-action"));
-                v.push(link("Update history", "", A_NATIVE, "Windows Settings", "ms-settings:windowsupdate-history"));
             }
         }
-        let _ = (pname, pglyph);
         self.items = v;
     }
 
@@ -547,43 +605,177 @@ impl System {
     }
 
     fn refresh_page(&mut self) {
+        let h = self.hwnd;
+        self.sound = None;
         match self.page {
+            0 => {
+                self.live.load();
+                if self.specs.is_empty() {
+                    let cpu = reg::sz(Root::Lm, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or_default();
+                    let (w, hh, hz) = art::screen_mode();
+                    // the words after "with" repeat the graphics chip
+                    self.specs = vec![("Processor", cpu.split(" with ").next().unwrap_or("").trim().to_string()), ("Graphics", art::graphics()), ("Memory", ui::bytes(ram_total())), ("Screen", format!("{w} \u{00D7} {hh}, {hz} Hz"))];
+                }
+            }
             1 => {
                 self.volume = crate::sys::volume().map(|v| v.0).unwrap_or(0.0);
-                let h = self.hwnd.0 as isize;
+                self.sound = crate::sys::meter();
+                let to = h.0 as isize;
                 std::thread::spawn(move || {
-                    let v = ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness").and_then(|s| s.parse::<f32>().ok());
-                    let enc = v.map(|v| v as isize).unwrap_or(-1);
+                    let enc = brightness().map(|v| (v * 100.0).round() as isize).unwrap_or(-1);
                     unsafe {
-                        let _ = PostMessageW(Some(HWND(h as _)), WM_BRIGHT, WPARAM(0), LPARAM(enc));
+                        let _ = PostMessageW(Some(HWND(to as _)), WM_BRIGHT, WPARAM(0), LPARAM(enc));
                     }
+                });
+                work(h, || {
+                    let b = crate::sys::bluetooth();
+                    data(|d| d.bluetooth = Some(b));
                 });
             }
             2 => self.power_mode = power_mode(),
+            3 => art::count(h),
             4 => {
-                let h = self.hwnd.0 as isize;
-                std::thread::spawn(move || {
-                    let w = netsh_wifi();
-                    let b = Box::new(w);
-                    unsafe {
-                        let _ = PostMessageW(Some(HWND(h as _)), WM_WIFI, WPARAM(0), LPARAM(Box::into_raw(b) as isize));
-                    }
+                self.live.network();
+                let to = h.0 as isize;
+                work(h, move || {
+                    let w = wlan::read();
+                    data(|d| d.wifi = Some(w));
+                    tell(to);
+                    wlan::scan();
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    let w = wlan::read();
+                    data(|d| d.wifi = Some(w));
                 });
             }
+            5 => self.walls = art::wallpapers(),
+            9 => work(h, safety),
             _ => {}
+        }
+        unsafe {
+            if self.sound.is_some() {
+                SetTimer(Some(h), 4, 40, None);
+            } else {
+                let _ = KillTimer(Some(h), 4);
+            }
+        }
+        self.build();
+    }
+
+    fn pick(&mut self, p: Pick) {
+        match p {
+            Pick::Output(id) => {
+                crate::sys::set_output(&id);
+                self.volume = crate::sys::volume().map(|v| v.0).unwrap_or(0.0);
+                self.sound = crate::sys::meter();
+            }
+            Pick::Net(n) if n.connected => {
+                if appkit::ask(self.hwnd, &format!("Disconnect from {}?", n.name)) {
+                    work(self.hwnd, || {
+                        wlan::disconnect();
+                        std::thread::sleep(std::time::Duration::from_millis(600));
+                        let w = wlan::read();
+                        data(|d| d.wifi = Some(w));
+                    });
+                }
+            }
+            Pick::Net(n) if wlan::enterprise(&n) => ui::open_native("ms-settings:network-wifi"),
+            Pick::Net(n) => {
+                let pass = if n.secure && n.profile.is_none() {
+                    match crate::popup::prompt(Some(self.hwnd), &format!("Password for {}", n.name), "", "Join") {
+                        Some(p) if !p.is_empty() => p,
+                        _ => return,
+                    }
+                } else {
+                    String::new()
+                };
+                data(|d| {
+                    d.busy = n.name.clone();
+                    d.error.clear();
+                });
+                work(self.hwnd, move || {
+                    let r = wlan::join(&n, &pass);
+                    let w = wlan::read();
+                    data(|d| {
+                        d.busy.clear();
+                        d.error = r.err().unwrap_or_default();
+                        d.wifi = Some(w);
+                    });
+                });
+            }
+            Pick::Nothing => return,
+        }
+        self.build();
+    }
+
+    fn switch(&mut self, t: u32) {
+        let on = !toggle_state(t);
+        match t {
+            T_WIFI => {
+                data(|d| {
+                    if let Some(w) = &mut d.wifi {
+                        w.on = on;
+                    }
+                });
+                work(self.hwnd, move || {
+                    wlan::set_radio(on);
+                    std::thread::sleep(std::time::Duration::from_millis(if on { 2500 } else { 300 }));
+                    let w = wlan::read();
+                    data(|d| d.wifi = Some(w));
+                });
+            }
+            T_BT => {
+                data(|d| d.bluetooth = Some(Some(on)));
+                work(self.hwnd, move || {
+                    crate::sys::set_bluetooth(on);
+                    let b = crate::sys::bluetooth();
+                    data(|d| d.bluetooth = Some(b));
+                });
+            }
+            _ => set_toggle(t, on),
+        }
+        self.build();
+    }
+
+    /// A choice inside a drawn part or a segmented control
+    fn option(&mut self, r: usize, o: usize) {
+        match self.items.get(r) {
+            Some(Item::Seg(..)) => self.by_size = o == 1,
+            Some(Item::Art(Art::Dials)) => {
+                set_power_mode(o);
+                self.power_mode = power_mode();
+            }
+            Some(Item::Art(Art::Tools)) => ctx::open(&format!("rusted:{}", TOOLS[o].1)),
+            Some(Item::Art(Art::Volume)) => crate::sys::toggle_mute(),
+            Some(Item::Art(Art::Modes)) => {
+                set_dark(o == 1);
+                if cfg::s("theme") != "system" {
+                    cfg::set("theme", if o == 1 { "dark" } else { "light" });
+                    cfg::notify();
+                }
+            }
+            Some(Item::Art(Art::Accents)) => {
+                cfg::set("accent", &format!("{:06x}", ACCENTS[o]));
+                cfg::notify();
+            }
+            Some(Item::Art(Art::Walls)) => {
+                if let Some(p) = self.walls.get(o).cloned() {
+                    set_wallpaper(&p);
+                }
+            }
+            _ => return,
         }
         self.build();
     }
 
     fn act(&mut self, id: u32, target: &str) {
         match id {
-            A_NATIVE | A_RENAME | A_DEFAULTS | A_BLUETOOTH | A_DISPLAY | A_UPDATE | A_SECURITY => ui::open_native(target),
+            A_NATIVE | A_RENAME | A_UPDATE | A_SECURITY => ui::open_native(target),
             A_SOUNDCPL | A_NETCONN => {
                 let _ = std::process::Command::new("control.exe").arg(target).spawn();
             }
-            A_DEVICES => ctx::open("rusted:devices"),
-            A_TASKMGR => ctx::open("rusted:taskmgr"),
-            A_CONTROL => ctx::open("rusted:control"),
+            A_DISKS => ctx::open("rusted:disks"),
+            A_CLOCK => ctx::open("rusted:clock"),
+            A_HOME => ctx::open_args("rusted:files", &std::env::var("USERPROFILE").unwrap_or_default()),
             A_RUSTED => ctx::open_args("rusted:settings", target),
             A_TWEAKS => ctx::open("rusted:tweaks"),
             A_STARTUP => ctx::open_args("rusted:tweaks", "startup"),
@@ -593,15 +785,11 @@ impl System {
             A_WALLPAPER => {
                 let f = [("Pictures", "*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.jfif"), ("All Files", "*.*")];
                 if let Some(p) = appkit::open_file(self.hwnd, &f) {
-                    let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
-                    unsafe {
-                        let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(wide.as_ptr() as _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-                    }
-                    cfg::set("desktop_image", &p);
-                    cfg::notify();
+                    set_wallpaper(&p);
+                    self.walls = art::wallpapers();
+                    self.build();
                 }
             }
-            n if n > 100 && n % 100 == A_OPEN_DRIVE => ctx::open_args("rusted:files", target),
             _ => {}
         }
     }
@@ -626,32 +814,11 @@ impl System {
             S_BRIGHT => {
                 self.bright = Some(t);
                 if done {
-                    let v = (t * 100.0).round() as i32;
-                    std::thread::spawn(move || {
-                        let _ = ps(&format!("Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={v}}}"));
-                    });
+                    std::thread::spawn(move || set_brightness(t));
                 }
             }
             _ => {}
         }
-        self.build();
-    }
-
-    fn row_target(&self, r: usize) -> String {
-        match self.items.get(r) {
-            Some(Item::Link(_, _, _, _, t)) => t.clone(),
-            Some(Item::Meter(_, _, _, _, _, t)) => t.clone(),
-            _ => String::new(),
-        }
-    }
-
-    fn draw_hero(&self, s: &mut Surface, x: f32, y: f32, w: f32, title: &str, sub: &str, glyph: char, color: u32) -> f32 {
-        let h = 142.0;
-        ui::card(s, x, y, w, h);
-        ui::tile(s, glyph, color, x + (w - 54.0) / 2.0, y + 18.0, 54.0);
-        s.text(title, x + 16.0, y + 80.0, w - 32.0, 26.0, 18.0, 700, FG, Align::C);
-        s.text(sub, x + 16.0, y + 106.0, w - 32.0, 20.0, T_SMALL, 400, DIM, Align::C);
-        h + 16.0
     }
 
     /// Height of a row inside a group; None for items outside groups
@@ -659,11 +826,219 @@ impl System {
         Some(match self.items.get(i)? {
             Item::Info(..) => 38.0,
             Item::Toggle(_, d, _) | Item::Link(_, d, ..) => if d.is_empty() { 40.0 } else { 52.0 },
-            Item::Slider(..) | Item::Seg(..) => 46.0,
-            Item::Meter(_, sub, ..) => if sub.is_empty() { 54.0 } else { 72.0 },
+            Item::Seg(..) => 46.0,
+            Item::Pick(_, _, sub, ..) => if sub.is_empty() { 42.0 } else { 52.0 },
             Item::App(_) => 48.0,
             _ => return None,
         })
+    }
+
+    fn art_h(&self, a: &Art, w: f32) -> f32 {
+        match a {
+            Art::Pc => 200.0,
+            Art::Numbers => 112.0,
+            Art::Tools => 96.0,
+            Art::Volume => 92.0,
+            Art::Monitor => 158.0,
+            Art::Battery => 158.0,
+            Art::Dials => 90.0,
+            Art::Drive(.., false) => 84.0,
+            Art::Drive(.., true) => {
+                let n = data(|d| d.kinds.len()) + 1;
+                let per = if w > 560.0 { 4 } else { 3 };
+                84.0 + n.div_ceil(per) as f32 * 38.0
+            }
+            Art::Route => 140.0,
+            Art::Speed => 132.0,
+            Art::Modes => (((w - 28.0) / 2.0).min(270.0) * 0.6) + 48.0,
+            Art::Accents => 50.0,
+            Art::Walls => self.walls.len().div_ceil(4) as f32 * ((w - 36.0) / 4.0 * 0.62 + 12.0) + 8.0,
+            Art::Largest => 142.0,
+            Art::Portrait => 212.0,
+            Art::Clock => 196.0,
+            Art::Shields => 112.0,
+        }
+    }
+
+    fn draw_art(&mut self, s: &mut Surface, r: usize, a: &Art, x: f32, y: f32, w: f32) {
+        let id = H_ROW + r as u32;
+        let base = H_OPT + r as u32 * 10;
+        let hid = |k: &Kit, o: usize| k.fade(base + o as u32);
+        match a {
+            Art::Pc => {
+                let (name, ver) = win_version();
+                let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+                art::pc(s, x, y, w, &host, &format!("{name}, {}", ver.split("  ").next().unwrap_or("")), &self.specs);
+            }
+            Art::Numbers => {
+                let gb = |b: u64| format!("{:.1}", b as f64 / 1024f64.powi(3));
+                let cpu = self.live.cpu.last().copied().unwrap_or(0.0);
+                let (used, all) = self.live.mem;
+                let sys = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+                let (total, free) = drives().into_iter().find(|d| d.0.starts_with(&sys)).map(|d| (d.2, d.3)).unwrap_or((1, 0));
+                let list = [
+                    ("Processor", format!("{:.0}%", cpu * 100.0), "in use".to_string(), cpu, ui::BLUE),
+                    ("Memory", gb(used), format!("of {} GB", gb(all)), used as f32 / all.max(1) as f32, art::PURPLE),
+                    ("Storage", ui::bytes(free), "free".to_string(), 1.0 - free as f32 / total.max(1) as f32, if free * 10 < total { ui::RED } else { ui::ORANGE }),
+                ];
+                art::numbers(s, x, y + 4.0, w, &list, &self.live.cpu);
+            }
+            Art::Tools => {
+                let cw = w / TOOLS.len() as f32;
+                for (o, (k, _)) in TOOLS.iter().enumerate() {
+                    let cx = x + cw * o as f32;
+                    let f = hid(&self.kit, o);
+                    if f > 0.0 {
+                        s.rrect(cx + 2.0, y - 2.0, cw - 4.0, 88.0, 12.0, alpha(FG, 0.07 * f));
+                    }
+                    icons::draw(s, *k, cx + (cw - 50.0) / 2.0, y + 5.0, 50.0);
+                    s.text(k.name(), cx + 2.0, y + 60.0, cw - 4.0, 20.0, 12.0, 400, FG, Align::C);
+                    self.kit.hits.add(base + o as u32, cx, y - 2.0, cw, 88.0);
+                }
+            }
+            Art::Volume => {
+                let mute = toggle_state(T_MUTE);
+                let f = hid(&self.kit, 0);
+                s.circle(x + 26.0, y + 38.0, 26.0, if mute { alpha(ui::RED, 0.2 + 0.1 * f) } else { alpha(FG, 0.08 + 0.05 * f) });
+                let v = self.volume;
+                let g = if mute { '\u{E74F}' } else if v < 0.01 { '\u{E992}' } else if v < 0.34 { '\u{E993}' } else if v < 0.67 { '\u{E994}' } else { '\u{E995}' };
+                s.glyph(g, x, y + 12.0, 52.0, 52.0, 21.0, if mute { ui::RED } else { FG });
+                self.kit.hits.add(base, x, y + 12.0, 52.0, 52.0);
+                let (sx, sw) = (x + 76.0, w - 76.0 - 92.0);
+                art::volume(s, sx, y + 6.0, sw, v, self.live.level, mute, self.kit.fade(id));
+                s.text(&if mute { "Muted".to_string() } else { format!("{:.0}%", v * 100.0) }, x + w - 88.0, y + 16.0, 88.0, 44.0, if mute { 20.0 } else { 30.0 }, 600, FG, Align::R);
+                self.sliders.push((r, sx, sw, S_VOLUME));
+                self.kit.hits.add(id, sx - 6.0, y, sw + 12.0, 72.0);
+            }
+            Art::Monitor => {
+                art::monitor(s, x + 4.0, y + 4.0, 196.0, self.bright.unwrap_or(1.0));
+                let tx = x + 232.0;
+                let tw = x + w - tx;
+                let (mw, mh, hz) = art::screen_mode();
+                s.text(&format!("{mw} \u{00D7} {mh}"), tx, y + 8.0, tw, 30.0, 21.0, 600, FG, Align::L);
+                s.text(&format!("{hz} Hz, scaled to {:.0}%", appkit::k() * 100.0), tx, y + 38.0, tw, 20.0, 12.5, 400, DIM, Align::L);
+                match self.bright {
+                    Some(b) => {
+                        s.text("Brightness", tx, y + 76.0, tw, 20.0, T_BODY, 500, FG, Align::L);
+                        s.text(&format!("{:.0}%", b * 100.0), tx, y + 76.0, tw, 20.0, T_BODY, 400, DIM, Align::R);
+                        s.glyph('\u{E706}', tx - 3.0, y + 100.0, 22.0, 24.0, 13.0, DIM);
+                        appkit::slider(s, tx + 28.0, y + 100.0, tw - 28.0, b, self.kit.fade(id) > 0.5 || self.drag == Some(S_BRIGHT));
+                        self.sliders.push((r, tx + 28.0, tw - 28.0, S_BRIGHT));
+                        self.kit.hits.add(id, tx + 16.0, y + 96.0, tw - 8.0, 32.0);
+                    }
+                    None => {
+                        s.text_block("Brightness can be changed only on built-in screens.", tx, y + 78.0, tw, 12.5, 400, DIM, true);
+                    }
+                }
+            }
+            Art::Battery => art::battery(s, x, y, w, crate::sys::battery()),
+            Art::Dials => {
+                let cw = (w - 24.0) / 3.0;
+                let list = [("Efficiency", "Saves battery", 0.16, ui::GREEN), ("Balanced", "For most work", 0.5, ui::BLUE), ("Performance", "Fast and warmer", 0.86, ui::ORANGE)];
+                for (o, (n, d, t, c)) in list.into_iter().enumerate() {
+                    let cx = x + (cw + 12.0) * o as f32;
+                    art::dial(s, cx, y, cw, 78.0, n, d, t, c, self.power_mode == o, hid(&self.kit, o));
+                    self.kit.hits.add(base + o as u32, cx, y, cw, 78.0);
+                }
+            }
+            Art::Drive(_, label, total, free, win) => {
+                let f = self.kit.fade(id);
+                if *win {
+                    let (k, c) = data(|d| (d.kinds.clone(), d.counting));
+                    art::drive(s, x, y, w, label, *total, *free, Some((&k, c)), f);
+                } else {
+                    art::drive(s, x, y, w, label, *total, *free, None, f);
+                }
+                self.kit.hits.add(id, x, y, w, 60.0);
+            }
+            Art::Route => {
+                let net = data(|d| d.wifi.as_ref().and_then(|w| w.list.iter().find(|n| n.connected).cloned()));
+                let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+                let online = crate::sys::online();
+                let via = net.as_ref().map(|n| n.name.clone()).unwrap_or(if online { "Network".into() } else { "No network".into() });
+                art::route(s, x, y + 4.0, w, &host, &via, net.map(|n| n.signal), online);
+            }
+            Art::Speed => art::speed(s, x + 4.0, y, w - 8.0, &self.live.down, &self.live.up),
+            Art::Modes => {
+                let pw = ((w - 28.0) / 2.0).min(270.0);
+                let dark = dark_apps();
+                for (o, n) in ["Light", "Dark"].iter().enumerate() {
+                    let cx = x + 4.0 + (pw + 20.0) * o as f32;
+                    art::mode(s, cx, y + 6.0, pw, pw * 0.6, n, o == 1, dark == (o == 1), hid(&self.kit, o));
+                    self.kit.hits.add(base + o as u32, cx, y + 6.0, pw, pw * 0.6 + 30.0);
+                }
+            }
+            Art::Accents => {
+                let cur = cfg::hex("accent");
+                for (o, c) in ACCENTS.iter().enumerate() {
+                    let cx = x + 20.0 + o as f32 * 42.0;
+                    let on = cur == *c;
+                    s.raw = true;
+                    s.circle(cx, y + 18.0, 13.0 + 1.5 * hid(&self.kit, o), rgb(*c));
+                    if on {
+                        s.rrect_line(cx - 17.5, y + 0.5, 35.0, 35.0, 17.5, rgb(*c), 2.5);
+                    }
+                    s.raw = false;
+                    self.kit.hits.add(base + o as u32, cx - 20.0, y, 40.0, 38.0);
+                }
+            }
+            Art::Walls => {
+                let pw = (w - 36.0) / 4.0;
+                let ph = pw * 0.62;
+                let cur = crate::desktop::picture().to_lowercase();
+                for (o, p) in self.walls.clone().iter().enumerate() {
+                    let (cx, cy) = (x + (o % 4) as f32 * (pw + 12.0), y + 3.0 + (o / 4) as f32 * (ph + 12.0));
+                    let f = hid(&self.kit, o);
+                    if !art::photo(s, p, cx, cy, pw, ph, 9.0) {
+                        s.rrect(cx, cy, pw, ph, 9.0, alpha(FG, 0.07));
+                    }
+                    if p.to_lowercase() == cur {
+                        s.rrect_line(cx - 2.5, cy - 2.5, pw + 5.0, ph + 5.0, 11.5, ACCENT, 3.0);
+                    } else if f > 0.0 {
+                        s.rrect_line(cx - 2.0, cy - 2.0, pw + 4.0, ph + 4.0, 11.0, alpha(FG, 0.3 * f), 2.0);
+                    }
+                    self.kit.hits.add(base + o as u32, cx, cy, pw, ph);
+                }
+            }
+            Art::Largest => {
+                let mut big: Vec<(String, u64)> = self.apps.iter().filter(|a| a.size > 0).map(|a| (a.name.clone(), a.size)).collect();
+                let all = big.iter().map(|b| b.1).sum();
+                big.sort_by_key(|b| std::cmp::Reverse(b.1));
+                big.truncate(if w > 600.0 { 5 } else { 4 });
+                art::largest(s, x, y, w, self.apps.len(), &big, all);
+            }
+            Art::Portrait => {
+                let user = std::env::var("USERNAME").unwrap_or_default();
+                art::wallpaper(s, x, y, w, 128.0, 14.0);
+                s.circle(x + 78.0, y + 126.0, 53.0, BG);
+                art::portrait(s, &user, x + 30.0, y + 78.0, 96.0);
+                s.text(&user, x + 146.0, y + 136.0, w - 150.0, 34.0, 25.0, 700, FG, Align::L);
+                s.text(&format!("Signed in on {}", std::env::var("COMPUTERNAME").unwrap_or_default()), x + 146.0, y + 168.0, w - 150.0, 20.0, 13.0, 400, DIM, Align::L);
+            }
+            Art::Clock => {
+                use windows::Win32::System::Time::*;
+                let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+                let mut tz = DYNAMIC_TIME_ZONE_INFORMATION::default();
+                let dst = unsafe { GetDynamicTimeZoneInformation(&mut tz) } == 2;
+                let bias = -(tz.Bias + if dst { tz.DaylightBias } else { tz.StandardBias });
+                crate::clock::face(s, x + 86.0, y + 88.0, 80.0, t.wHour as f32 % 12.0, t.wMinute as f32 + t.wSecond as f32 / 60.0, Some(t.wSecond as f32), !cfg::light() || (6..18).contains(&t.wHour));
+                let tx = x + 204.0;
+                let tw = x + w - tx;
+                s.text(&crate::clock::hm(t.wHour as u32, t.wMinute as u32), tx, y + 24.0, tw, 64.0, 52.0, 600, FG, Align::L);
+                const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+                const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+                s.text(&format!("{}, {} {} {}", DAYS[t.wDayOfWeek as usize % 7], t.wDay, MONTHS[(t.wMonth as usize).clamp(1, 12) - 1], t.wYear), tx + 2.0, y + 90.0, tw, 24.0, 16.0, 500, FG, Align::L);
+                let zone = String::from_utf16_lossy(&tz.TimeZoneKeyName[..tz.TimeZoneKeyName.iter().position(|c| *c == 0).unwrap_or(0)]);
+                let sign = if bias < 0 { '\u{2212}' } else { '+' };
+                let (bh, bm) = (bias.abs() / 60, bias.abs() % 60);
+                let utc = if bm == 0 { format!("UTC{sign}{bh}") } else { format!("UTC{sign}{bh}:{bm:02}") };
+                s.text(&format!("{zone}, {utc}"), tx + 2.0, y + 115.0, tw, 20.0, 13.0, 400, DIM, Align::L);
+            }
+            Art::Shields => {
+                let safe = data(|d| d.safe.clone());
+                art::shields(s, x + 4.0, y + 2.0, w - 8.0, safe.as_ref().map(|s| s.0), art::firewall(), safe.as_ref().map(|s| s.1.as_str()));
+            }
+        }
     }
 
     fn side(&mut self, s: &mut Surface, h: f32) {
@@ -683,12 +1058,9 @@ impl System {
             }
             let ink = if on { gfx::on_accent() } else { FG };
             let user = std::env::var("USERNAME").unwrap_or_default();
-            s.raw = true;
-            s.grad(17.0, y + 7.0, 36.0, 36.0, 18.0, rgb(0xa5abb8), rgb(0x868b97));
-            s.text(&user.chars().next().unwrap_or('?').to_uppercase().to_string(), 17.0, y + 7.0, 36.0, 36.0, 17.0, 600, ui::WHITE, Align::C);
-            s.raw = false;
+            art::portrait(s, &user, 17.0, y + 7.0, 36.0);
             s.text(&user, 62.0, y + 7.0, SIDE_W - 78.0, 20.0, T_BODY, 600, ink, Align::L);
-            s.text("Windows Account", 62.0, y + 25.0, SIDE_W - 78.0, 16.0, 11.0, 400, if on { alpha(ink, 0.85) } else { DIM }, Align::L);
+            s.text("Windows Account", 62.0, y + 25.0, SIDE_W - 78.0, 16.0, 11.0, 400, if on { ink } else { DIM }, Align::L);
             self.kit.hits.add(id, 10.0, y, SIDE_W - 20.0, 50.0);
             y += 62.0;
         }
@@ -756,7 +1128,13 @@ impl App for System {
                     ui::section(s, &t, x0, y, cw);
                     y += 26.0;
                 }
-                Item::Hero { title, sub, glyph, color } => y += self.draw_hero(s, x0, y, cw, &title, &sub, glyph, color),
+                Item::Art(a) => {
+                    let ah = self.art_h(&a, cw);
+                    if y < h && y + ah > top {
+                        self.draw_art(s, r, &a, x0, y, cw);
+                    }
+                    y += ah;
+                }
                 Item::Note(t) => {
                     let bh = s.text_block(&t, x0 + 4.0, y, cw - 8.0, 11.5, 400, DIM, true);
                     y += bh + 12.0;
@@ -767,22 +1145,12 @@ impl App for System {
                 }
                 Item::Toggle(t, d, tid) => {
                     two(s, &t, &d, cw - 90.0);
-                    appkit::toggle(s, tr - 40.0, y + rh / 2.0 - 12.0, if toggle_state(tid) { 1.0 } else { 0.0 }, true);
+                    appkit::switch(s, &format!("sys{tid}"), tr - 40.0, y + rh / 2.0 - 12.0, toggle_state(tid), true);
                     self.kit.hits.add(id, x0, y, cw, rh);
                 }
-                Item::Slider(t, sid, val, label) => {
-                    s.text(&t, tx, y, 140.0, rh, T_BODY, 400, FG, Align::L);
-                    let sw = (cw * 0.42).min(280.0);
-                    let sx = tr - 48.0 - sw;
-                    s.glyph(if sid == S_VOLUME { '\u{E767}' } else { '\u{E706}' }, sx - 32.0, y, 24.0, rh, 13.0, DIM);
-                    appkit::slider(s, sx, y + rh / 2.0 - 12.0, sw, val, f > 0.5 || self.drag == Some(sid));
-                    s.text(&label, tr - 44.0, y, 44.0, rh, T_BODY, 400, DIM, Align::R);
-                    self.sliders.push((r, sx, sw, sid));
-                    self.kit.hits.add(id, sx - 12.0, y + 6.0, sw + 24.0, rh - 12.0);
-                }
-                Item::Seg(t, _, opts, sel) => {
+                Item::Seg(t, opts, sel) => {
                     s.text(&t, tx, y, 160.0, rh, T_BODY, 400, FG, Align::L);
-                    let sw = (cw - 160.0).min(400.0);
+                    let sw = (opts.len() as f32 * 96.0).min(cw - 160.0);
                     let sx = tr - sw;
                     let base = H_OPT + r as u32 * 10;
                     let hover = self.kit.hover.filter(|h| (base..base + 10).contains(h)).map(|h| (h - base) as usize);
@@ -806,16 +1174,24 @@ impl App for System {
                     }
                     self.kit.hits.add(id, x0, y, cw, rh);
                 }
-                Item::Meter(t, sub, val, c, _, target) => {
-                    if !target.is_empty() {
+                Item::Pick(g, name, sub, on, p) => {
+                    let live = !matches!(p, Pick::Nothing);
+                    if live {
                         ui::hover_row(s, x0, y, cw, rh, f);
                         self.kit.hits.add(id, x0, y, cw, rh);
                     }
-                    s.text(&t, tx, y + 10.0, cw - 120.0, 19.0, T_BODY, 400, FG, Align::L);
-                    s.text(&format!("{:.0}%", val * 100.0), tr - 100.0, y + 10.0, 100.0, 19.0, T_BODY, 400, DIM, Align::R);
-                    ui::meter(s, tx, y + 34.0, cw - 28.0, 8.0, val, c);
-                    if !sub.is_empty() {
-                        s.text(&sub, tx, y + 47.0, cw - 28.0, 17.0, 11.5, 400, DIM, Align::L);
+                    s.glyph(g, tx - 2.0, y, 28.0, rh, 17.0, if on { ACCENT } else if live { FG } else { DIM });
+                    let lx = tx + 38.0;
+                    if sub.is_empty() {
+                        s.text(&name, lx, y, cw - 110.0, rh, T_BODY, 400, FG, Align::L);
+                    } else {
+                        s.text(&name, lx, y + 8.0, cw - 110.0, 19.0, T_BODY, if on { 600 } else { 400 }, FG, Align::L);
+                        s.text(&sub, lx, y + 27.0, cw - 110.0, 17.0, 11.5, 400, DIM, Align::L);
+                    }
+                    if on {
+                        s.glyph('\u{E73E}', tr - 22.0, y, 22.0, rh, 13.0, ACCENT);
+                    } else if matches!(&p, Pick::Net(n) if n.secure) {
+                        s.glyph('\u{E72E}', tr - 22.0, y, 22.0, rh, 12.0, DIM);
                     }
                 }
                 Item::App(i) => {
@@ -894,8 +1270,7 @@ impl App for System {
                 self.find.focused = id == Some(H_FIND);
                 if let Some(id) = id {
                     if (H_ROW..H_OPT).contains(&id) {
-                        if let Some(Item::Slider(_, sid, _, _)) = self.items.get((id - H_ROW) as usize) {
-                            let sid = *sid;
+                        if let Some(sid) = self.sliders.iter().find(|x| x.0 == (id - H_ROW) as usize).map(|x| x.3) {
                             self.drag = Some(sid);
                             unsafe {
                                 SetCapture(hwnd);
@@ -924,22 +1299,17 @@ impl App for System {
                     Some(H_FWD) => self.step(true),
                     Some(id) if (H_NAV..H_NAV + PAGES.len() as u32).contains(&id) => self.go((id - H_NAV) as usize),
                     Some(id) if id >= H_OPT => {
-                        let o = ((id - H_OPT) % 10) as usize;
-                        if self.page == 2 {
-                            set_power_mode(o);
-                            self.power_mode = power_mode();
-                            self.build();
-                        }
+                        self.option(((id - H_OPT) / 10) as usize, ((id - H_OPT) % 10) as usize);
                     }
                     Some(id) if id >= H_ROW => {
                         let r = (id - H_ROW) as usize;
                         match self.items.get(r).cloned() {
                             Some(Item::Toggle(_, _, t)) => {
-                                set_toggle(t, !toggle_state(t));
-                                self.build();
+                                self.switch(t);
                             }
                             Some(Item::Link(_, _, a, _, target)) => self.act(a, &target),
-                            Some(Item::Meter(_, _, _, _, a, target)) if !target.is_empty() => self.act(a, &target),
+                            Some(Item::Pick(.., p)) => self.pick(p),
+                            Some(Item::Art(Art::Drive(root, ..))) => ctx::open_args("rusted:files", &root),
                             Some(Item::App(i)) => self.uninstall(i),
                             _ => {}
                         }
@@ -972,12 +1342,33 @@ impl App for System {
                 Some(LRESULT(0))
             }
             WM_TIMER if wp.0 == 3 => {
-                if self.page == 1 && self.drag.is_none() {
-                    self.volume = crate::sys::volume().map(|v| v.0).unwrap_or(self.volume);
-                    self.build();
-                    appkit::redraw(hwnd);
-                } else if self.page == 2 || self.page == 8 {
-                    self.build();
+                if unsafe { IsIconic(hwnd).as_bool() } {
+                    return Some(LRESULT(0));
+                }
+                self.beat = self.beat.wrapping_add(1);
+                match self.page {
+                    0 => self.live.load(),
+                    1 if self.drag.is_none() => {
+                        self.volume = crate::sys::volume().map(|v| v.0).unwrap_or(self.volume);
+                        // devices that were plugged in or removed
+                        if self.beat % 3 == 0 {
+                            self.build();
+                        }
+                    }
+                    2 | 8 => {}
+                    4 => self.live.network(),
+                    _ => return Some(LRESULT(0)),
+                }
+                appkit::redraw(hwnd);
+                Some(LRESULT(0))
+            }
+            WM_TIMER if wp.0 == 4 => {
+                let now = self.sound.as_ref().and_then(|m| unsafe { m.GetPeakValue().ok() }).unwrap_or(0.0);
+                // up at once, down slowly
+                let next = now.max(self.live.level * 0.82);
+                let next = if next < 0.004 { 0.0 } else { next };
+                if (next - self.live.level).abs() > 0.002 && !unsafe { IsIconic(hwnd).as_bool() } {
+                    self.live.level = next;
                     appkit::redraw(hwnd);
                 }
                 Some(LRESULT(0))
@@ -988,9 +1379,7 @@ impl App for System {
                 appkit::redraw(hwnd);
                 Some(LRESULT(0))
             }
-            WM_WIFI => {
-                let b = unsafe { Box::from_raw(lp.0 as *mut Option<(String, u32)>) };
-                self.wifi = *b;
+            art::WM_DATA => {
                 self.build();
                 appkit::redraw(hwnd);
                 Some(LRESULT(0))
@@ -1062,16 +1451,19 @@ pub fn main(arg: Option<String>) {
             drag: None,
             volume: 0.0,
             bright: None,
-            wifi: None,
             power_mode: 1,
+            live: art::Live::default(),
+            sound: None,
+            walls: Vec::new(),
+            by_size: false,
+            specs: Vec::new(),
+            beat: 0,
         };
         sys.refresh_page();
         sys.kit.new_page();
         unsafe {
-            SetTimer(Some(hwnd), 3, 2000, None);
+            SetTimer(Some(hwnd), 3, 1000, None);
         }
-        let _ = icons::ALL;
-        let _ = ACCENT;
         Box::new(sys)
     });
 }

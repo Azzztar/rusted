@@ -1,6 +1,6 @@
 [package]
 name = "rusted"
-version = "1.5.0"
+version = "1.6.1"
 description = "A lightweight macOS-style desktop and app suite for Windows"
 edition = "2021"
 
@@ -16,6 +16,10 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_DirectWrite",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_DirectComposition",
+  "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Imaging",
@@ -45,6 +49,8 @@ windows = { version = "0.62", features = [
   "Win32_UI_Controls",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Input",
+  "Win32_Storage_Xps",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
   "Win32_UI_Shell_PropertiesSystem",
@@ -55,6 +61,7 @@ windows = { version = "0.62", features = [
   "Win32_Security_Cryptography",
   "Win32_NetworkManagement_WiFi",
   "Win32_NetworkManagement_Ndis",
+  "Win32_NetworkManagement_IpHelper",
   "Win32_System_ProcessStatus",
   "Win32_System_Performance",
   "Win32_Devices_DeviceAndDriverInstallation",
