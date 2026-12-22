@@ -43,6 +43,7 @@ To remove Rusted, uninstall it like any other app. The uninstaller restores what
 | **Window tools** | Alt+Tab switcher, Task View, window layouts, clipboard history and an emoji panel |
 | **Animations** | Windows flow into the Dock, slide aside for Show Desktop and fly into Task View; each animation can be turned off |
 | **Mouse pointers** | 14 choices, including macOS-style, Neon, Gold, Pixel and your own colors |
+| **System Settings** | Display, sound, Bluetooth, power, VPN, default apps, language, permissions and more on Rusted's own pages |
 | **22 apps** | Replacements for the everyday apps and tools built into Windows |
 
 ## Screenshots

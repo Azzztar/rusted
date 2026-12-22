@@ -603,6 +603,19 @@ impl Surface {
         }
     }
 
+    /// One line in another font, for lists of fonts
+    pub fn text_in(&mut self, family: &str, s: &str, x: f32, y: f32, w: f32, h: f32, size: f32, c: Color) {
+        unsafe {
+            let Ok(f) = self.dw.CreateTextFormat(&HSTRING::from(family), None, DWRITE_FONT_WEIGHT(400), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us")) else { return };
+            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let wide: Vec<u16> = s.encode_utf16().collect();
+            if let Ok(l) = self.dw.CreateTextLayout(&wide, &f, w.max(1.0), h.max(1.0)) {
+                self.rt.DrawTextLayout(Vector2 { X: x, Y: y }, &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
+    }
+
     /// Glyph dari font ikon sistem
     pub fn glyph(&mut self, ch: char, x: f32, y: f32, w: f32, h: f32, size: f32, c: Color) {
         if let Some(l) = self.layout(&ch.to_string(), w, h, size, 400, true, Align::C) {

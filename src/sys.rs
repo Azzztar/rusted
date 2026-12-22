@@ -136,13 +136,18 @@ pub fn clock() -> String {
 }
 
 fn shutdown_privilege() {
+    privilege(windows::core::w!("SeShutdownPrivilege"));
+}
+
+/// Use a right that this account has but that is off at first
+pub fn privilege(name: windows::core::PCWSTR) {
     unsafe {
         let mut tok = HANDLE::default();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut tok).is_err() {
             return;
         }
         let mut luid = LUID::default();
-        if LookupPrivilegeValueW(None, windows::core::w!("SeShutdownPrivilege"), &mut luid).is_ok() {
+        if LookupPrivilegeValueW(None, name, &mut luid).is_ok() {
             let tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }] };
             let _ = AdjustTokenPrivileges(tok, false, Some(&tp), 0, None, None);
         }
@@ -188,6 +193,40 @@ pub fn power(p: Power) {
 
 /// Active sound outputs: (device id, name, is the default)
 pub fn outputs() -> Vec<(String, String, bool)> {
+    devices(eRender)
+}
+
+/// Active microphones, like `outputs`
+pub fn inputs() -> Vec<(String, String, bool)> {
+    devices(eCapture)
+}
+
+fn microphone() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        en.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok()?.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+    }
+}
+
+/// Volume of the microphone in use and whether it is muted
+pub fn mic() -> Option<(f32, bool)> {
+    let e = microphone()?;
+    unsafe { Some((e.GetMasterVolumeLevelScalar().ok()?, e.GetMute().ok()?.as_bool())) }
+}
+
+pub fn set_mic(volume: Option<f32>, mute: Option<bool>) {
+    let Some(e) = microphone() else { return };
+    unsafe {
+        if let Some(v) = volume {
+            let _ = e.SetMasterVolumeLevelScalar(v.clamp(0.0, 1.0), std::ptr::null());
+        }
+        if let Some(m) = mute {
+            let _ = e.SetMute(m, std::ptr::null());
+        }
+    }
+}
+
+fn devices(flow: EDataFlow) -> Vec<(String, String, bool)> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     let mut out = Vec::new();
@@ -199,8 +238,8 @@ pub fn outputs() -> Vec<(String, String, bool)> {
             CoTaskMemFree(Some(p.0 as _));
             s
         };
-        let cur = en.GetDefaultAudioEndpoint(eRender, eMultimedia).ok().and_then(|d| id_of(&d)).unwrap_or_default();
-        let Ok(col) = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return out };
+        let cur = en.GetDefaultAudioEndpoint(flow, eMultimedia).ok().and_then(|d| id_of(&d)).unwrap_or_default();
+        let Ok(col) = en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return out };
         for i in 0..col.GetCount().unwrap_or(0) {
             let Ok(d) = col.Item(i) else { continue };
             let Some(id) = id_of(&d) else { continue };
@@ -210,7 +249,7 @@ pub fn outputs() -> Vec<(String, String, bool)> {
                 .map(|v| v.to_string())
                 .unwrap_or_default();
             let on = id == cur;
-            out.push((id, if name.is_empty() { "Sound output".into() } else { name }, on));
+            out.push((id, if name.is_empty() { if flow == eRender { "Sound output".into() } else { "Microphone".into() } } else { name }, on));
         }
     }
     out

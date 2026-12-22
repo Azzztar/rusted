@@ -61,6 +61,7 @@ mod taskmgr;
 mod ui;
 mod genie;
 mod gpu;
+mod more;
 mod pointer;
 mod startup;
 mod sys;

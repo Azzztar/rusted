@@ -448,7 +448,7 @@ impl Desktop {
         match menu::show(&e, p.x, p.y, false) {
             1 => ctx::open_args("rusted:settings", "desktop"),
             5 => ctx::open("rusted:settings"),
-            2 => ctx::open("ms-settings:display"),
+            2 => ctx::open_args("rusted:system", "ms-settings:display"),
             3 => ctx::open_args("rusted:terminal", &dir.to_string_lossy()),
             4 => ctx::post(ctx::msg_hwnd(), ctx::WM_WIN_E),
             6 => {

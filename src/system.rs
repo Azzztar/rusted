@@ -1,11 +1,12 @@
 //! System Settings: the everyday Windows settings in the Rusted style. System information,
 //! sound and brightness, power mode and battery, storage, network, personalization, installed apps,
-//! account, time and privacy. Each page links to the full Windows page for anything rarer.
+//! account, time and privacy. The detailed pages below them are in more.rs.
 use crate::appkit::{self, App, Spec, BG};
 use crate::cfg;
 use crate::ctx;
 use crate::gfx::{self, alpha, rgb, Align, Surface, ACCENT, DIM, FG};
 use crate::icons::{self, Kind};
+use crate::more;
 use crate::reg::{self, Root};
 use crate::sysart::{self as art, data, tell, work};
 use crate::ui::{self, Input, Kit, SIDE_W, T_BODY, T_SMALL};
@@ -51,16 +52,12 @@ const WORDS: [&str; 10] = [
 ];
 
 // actions
-const A_NATIVE: u32 = 1;
-const A_RUSTED: u32 = 4;
+pub const A_NATIVE: u32 = 1;
+pub const A_RUSTED: u32 = 4;
 const A_WALLPAPER: u32 = 5;
-const A_UPDATE: u32 = 6;
 const A_TWEAKS: u32 = 7;
 const A_STORAGE_CLEAN: u32 = 9;
-const A_NETCONN: u32 = 10;
-const A_RENAME: u32 = 11;
 const A_SECURITY: u32 = 12;
-const A_SOUNDCPL: u32 = 14;
 const A_STARTUP: u32 = 16;
 const A_DISKS: u32 = 19;
 const A_HOME: u32 = 20;
@@ -77,17 +74,20 @@ const T_ADS: u32 = 7;
 const T_EXT: u32 = 8;
 const T_WIFI: u32 = 9;
 const T_BT: u32 = 10;
+const T_AIR: u32 = 11;
 
 // sliders
 const S_VOLUME: u32 = 1;
 const S_BRIGHT: u32 = 2;
+/// + row, for the sliders of the detailed pages
+const S_ROW: u32 = 1000;
 
 const PERS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 const DWM: &str = "Software\\Microsoft\\Windows\\DWM";
 
 /// A drawn part of a page
 #[derive(Clone)]
-enum Art {
+pub enum Art {
     Pc,
     Numbers,
     Tools,
@@ -109,7 +109,7 @@ enum Art {
 }
 
 #[derive(Clone)]
-enum Item {
+pub enum Item {
     Head(String),
     Art(Art),
     Info(String, String),
@@ -120,12 +120,21 @@ enum Item {
     Pick(char, String, String, bool, Pick),
     App(usize),
     Note(String),
+    /// leads to a detailed page
+    Sub(String, String, usize),
+    /// rows of the detailed pages, see more.rs
+    Flip(String, String, bool, more::Act),
+    Choose(String, String, Vec<String>, Option<usize>, more::Act),
+    Slide(String, f32, std::rc::Rc<dyn Fn(f32) -> String>, more::Act),
+    Do(String, String, &'static str, more::Act),
+    Font(String),
 }
 
 #[derive(Clone)]
-enum Pick {
+pub enum Pick {
     Output(String),
     Net(Box<wlan::Network>),
+    Run(more::Act),
     Nothing,
 }
 
@@ -158,6 +167,8 @@ struct System {
     at: usize,
     sliders: Vec<(usize, f32, f32, u32)>,
     drag: Option<u32>,
+    /// place of the slider that is being moved
+    held: f32,
     volume: f32,
     bright: Option<f32>,
     power_mode: usize,
@@ -269,6 +280,8 @@ fn toggle_state(id: u32) -> bool {
         T_EXT => reg::dword(Root::Cu, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "HideFileExt") == Some(0),
         T_WIFI => data(|d| d.wifi.as_ref().map(|w| w.on).unwrap_or(false)),
         T_BT => data(|d| d.bluetooth == Some(Some(true))),
+        // nothing that sends is left on
+        T_AIR => data(|d| d.wifi.as_ref().map(|w| !w.present || !w.on).unwrap_or(false) && matches!(d.bluetooth, Some(b) if b != Some(true)) && (d.wifi.as_ref().is_some_and(|w| w.present) || d.bluetooth.flatten().is_some())),
         _ => false,
     }
 }
@@ -397,11 +410,15 @@ fn set_wallpaper(p: &str) {
 
 impl System {
     fn build(&mut self) {
+        if self.page >= more::SUB {
+            self.items = more::rows(self.page, self.hwnd, &self.search.text);
+            return;
+        }
         let mut v: Vec<Item> = Vec::new();
         let head = |s: &str| Item::Head(s.into());
         let info = |a: &str, b: String| Item::Info(a.into(), b);
         let link = |t: &str, d: &str, id: u32, b: &'static str, target: &str| Item::Link(t.into(), d.into(), id, b, target.into());
-        let native = |t: &str, d: &str, target: &str| Item::Link(t.into(), d.into(), A_NATIVE, "Windows Settings", target.into());
+        let sub = more::sub;
         match self.page {
             0 => {
                 v.push(Item::Art(Art::Pc));
@@ -410,12 +427,12 @@ impl System {
                 v.push(Item::Art(Art::Tools));
                 v.push(head("General"));
                 v.push(Item::Toggle("Show notifications".into(), "Banners from apps and Windows.".into(), T_NOTIFICATIONS));
-                v.push(native("Notifications for each app", "", "ms-settings:notifications"));
+                v.push(sub("Notifications for each app", "", more::NOTIFY));
                 let up = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
                 let part = |n: u64, u: &str| (n > 0).then(|| format!("{n} {u}{}", if n == 1 { "" } else { "s" }));
                 let t: Vec<String> = [part(up / 86400, "day"), part(up / 3600 % 24, "hour"), part(up / 60 % 60, "minute")].into_iter().flatten().take(2).collect();
                 v.push(info("Running since the last start", if t.is_empty() { "Less than a minute".into() } else { t.join(", ") }));
-                v.push(link("Rename this PC", "Choose a new name for this PC in Windows.", A_RENAME, "Rename\u{2026}", "ms-settings:about"));
+                v.push(sub("Rename this PC", "", more::RENAME));
             }
             1 => {
                 v.push(Item::Art(Art::Volume));
@@ -431,24 +448,27 @@ impl System {
                     let g = if ["head", "ear", "buds", "airpod"].iter().any(|k| l.contains(k)) { '\u{E7F6}' } else if ["hdmi", "display", "monitor", "tv"].iter().any(|k| l.contains(k)) { '\u{E7F4}' } else { '\u{E7F5}' };
                     v.push(Item::Pick(g, a, b, on, Pick::Output(id)));
                 }
-                v.push(link("All sound devices", "Inputs, levels and formats.", A_SOUNDCPL, "Open", "mmsys.cpl"));
+                v.push(sub("Sound input", "Choose a microphone and its volume.", more::SOUND));
                 v.push(head("Display"));
                 v.push(Item::Art(Art::Monitor));
-                v.push(native("Scale, resolution and night light", "", "ms-settings:display"));
+                v.push(sub("Scale, resolution and night light", "", more::DISPLAY));
                 v.push(head("Bluetooth"));
                 match data(|d| d.bluetooth) {
                     Some(None) => v.push(info("Bluetooth", "Not available on this PC".into())),
                     _ => v.push(Item::Toggle("Bluetooth".into(), String::new(), T_BT)),
                 }
-                v.push(native("Bluetooth devices", "Pair headphones, mice, keyboards and printers.", "ms-settings:bluetooth"));
+                v.push(sub("Bluetooth devices", "Pair headphones, mice and keyboards.", more::BLUETOOTH));
+                v.push(head("Other devices"));
+                v.push(sub("Mouse", "Speed, buttons and wheel.", more::MOUSE));
+                v.push(sub("Printers", "", more::PRINTERS));
             }
             2 => {
                 v.push(Item::Art(Art::Battery));
                 v.push(head("Power mode"));
                 v.push(Item::Art(Art::Dials));
                 v.push(head("Battery and sleep"));
-                v.push(native("Screen and sleep", "When the screen turns off and the PC sleeps.", "ms-settings:powersleep"));
-                v.push(native("Battery usage", "Which apps use the most battery.", "ms-settings:batterysaver-usagedetails"));
+                v.push(sub("Screen, sleep and energy saver", "Times, lid and power button, power plan.", more::SLEEP));
+                v.push(sub("Battery health", "Capacity, and what works hardest right now.", more::BATTERY));
             }
             3 => {
                 let sys = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
@@ -461,7 +481,7 @@ impl System {
                 v.push(head("Free up space"));
                 v.push(link("Disk Cleanup", "Remove temporary files, old updates and the Recycle Bin.", A_STORAGE_CLEAN, "Clean Up\u{2026}", ""));
                 v.push(link("Disks and partitions", "Every drive of this PC and how it is divided.", A_DISKS, "Open", ""));
-                v.push(native("Storage Sense", "Let Windows clean up by itself.", "ms-settings:storagesense"));
+                v.push(sub("Storage Sense", "Let Windows clean up by itself.", more::SENSE));
             }
             4 => {
                 v.push(Item::Art(Art::Route));
@@ -489,10 +509,10 @@ impl System {
                 v.push(head("Details"));
                 let ip = art::address();
                 v.push(info("Address in this network", if ip.is_empty() { "None".into() } else { ip }));
-                v.push(link("Network adapters", "Ethernet, Wi-Fi and VPN adapters.", A_NETCONN, "Open", "ncpa.cpl"));
-                v.push(native("VPN", "", "ms-settings:network-vpn"));
-                v.push(native("Proxy", "", "ms-settings:network-proxy"));
-                v.push(native("Airplane mode", "", "ms-settings:network-airplanemode"));
+                v.push(sub("Network adapters", "Ethernet, Wi-Fi and VPN adapters.", more::ADAPTERS));
+                v.push(sub("VPN", "", more::VPN));
+                v.push(sub("Proxy", "", more::PROXY));
+                v.push(Item::Toggle("Airplane mode".into(), "Turns off Wi-Fi and Bluetooth together.".into(), T_AIR));
             }
             5 => {
                 v.push(head("Appearance"));
@@ -505,7 +525,9 @@ impl System {
                 v.push(head("Windows"));
                 v.push(Item::Toggle("Transparency effects".into(), "Windows and surfaces look translucent.".into(), T_TRANSPARENCY));
                 v.push(Item::Toggle("Accent color on title bars".into(), String::new(), T_ACCENT_TITLES));
-                v.push(native("Themes, lock screen and fonts", "", "ms-settings:personalization"));
+                v.push(sub("Lock screen", "", more::LOCK));
+                v.push(sub("Fonts", "", more::FONTS));
+                v.push(sub("Accessibility", "Magnifier, Narrator and Sticky Keys.", more::ACCESS));
                 v.push(link("Rusted appearance", "Fonts, menu bar, Dock, animation and pointer.", A_RUSTED, "Open", "appearance"));
             }
             6 => {
@@ -517,7 +539,7 @@ impl System {
                 if q.is_empty() {
                     v.push(Item::Art(Art::Largest));
                     v.push(link("Startup apps", "Apps that start when you sign in.", A_STARTUP, "Open", ""));
-                    v.push(native("Default apps", "Choose which apps open files and links.", "ms-settings:defaultapps"));
+                    v.push(sub("Default apps", "Choose which apps open files and links.", more::DEFAULTS));
                     v.push(head("Installed apps"));
                     v.push(Item::Seg("Sort by".into(), vec!["Name", "Size"], self.by_size as usize));
                 }
@@ -532,25 +554,24 @@ impl System {
             }
             7 => {
                 v.push(Item::Art(Art::Portrait));
-                v.push(native("Your info and picture", "", "ms-settings:yourinfo"));
-                v.push(native("Sign-in options", "Windows Hello, PIN and password.", "ms-settings:signinoptions"));
-                v.push(native("Other users", "", "ms-settings:otherusers"));
+                v.push(sub("Sign-in", "Lock after sleep, password and PIN.", more::SIGNIN));
+                v.push(sub("Users", "Everyone with an account on this PC.", more::USERS));
                 v.push(link("Home folder", "Documents, pictures and other files of this account.", A_HOME, "Open", ""));
             }
             8 => {
                 v.push(Item::Art(Art::Clock));
-                v.push(native("Date and time", "Set the time zone and sync the clock.", "ms-settings:dateandtime"));
+                v.push(sub("Date and time", "Set the time zone and sync the clock.", more::CLOCK));
                 v.push(link("World clock and alarms", "", A_CLOCK, "Open", ""));
                 v.push(head("Language"));
                 v.push(info("Region format", reg::sz(Root::Cu, "Control Panel\\International", "LocaleName").unwrap_or_default()));
-                v.push(native("Language and region", "", "ms-settings:regionlanguage"));
-                v.push(native("Typing and keyboard", "", "ms-settings:typing"));
+                v.push(sub("Language and region", "", more::LANGUAGE));
+                v.push(sub("Typing and keyboard", "", more::TYPING));
             }
             _ => {
                 v.push(Item::Art(Art::Shields));
                 v.push(link("Windows Security", "Virus protection, firewall and device security.", A_SECURITY, "Open", "windowsdefender:"));
-                v.push(link("Windows Update", "Download and install the latest updates.", A_UPDATE, "Check Now", "ms-settings:windowsupdate-action"));
-                v.push(native("Update history", "", "ms-settings:windowsupdate-history"));
+                v.push(sub("Windows Update", "See what is available.", more::UPDATES));
+                v.push(sub("Update history", "", more::HISTORY));
                 let used = art::recent_use();
                 if !used.is_empty() {
                     v.push(head("Recently used"));
@@ -561,7 +582,7 @@ impl System {
                 v.push(head("Privacy"));
                 v.push(Item::Toggle("Turn off the advertising ID".into(), "Apps cannot use it for personalized ads.".into(), T_ADS));
                 v.push(Item::Toggle("Show file name extensions".into(), "Files show their full name, such as photo.jpg.".into(), T_EXT));
-                v.push(native("App permissions", "Camera, microphone and location.", "ms-settings:privacy"));
+                v.push(sub("App permissions", "Camera, microphone and location.", more::PERMS));
                 v.push(link("More privacy switches", "Telemetry, ads, Copilot and background apps.", A_TWEAKS, "Windows Tweaks", ""));
             }
         }
@@ -593,7 +614,9 @@ impl System {
     /// Pages that match the sidebar search
     fn found(&self) -> Vec<usize> {
         let q = self.find.text.trim().to_lowercase();
-        (0..PAGES.len()).filter(|i| q.is_empty() && *i != 7 || !q.is_empty() && (PAGES[*i].0.to_lowercase().contains(&q) || WORDS[*i].contains(&q))).collect()
+        (0..PAGES.len()).filter(|i| q.is_empty() && *i != 7 || !q.is_empty() && (PAGES[*i].0.to_lowercase().contains(&q) || WORDS[*i].contains(&q)))
+            .chain((0..more::PAGES.len()).filter(|i| !q.is_empty() && (more::PAGES[*i].name.to_lowercase().contains(&q) || more::PAGES[*i].words.contains(&q))).map(|i| i + more::SUB))
+            .collect()
     }
 
     fn show(&mut self, p: usize) {
@@ -638,8 +661,11 @@ impl System {
                 self.live.network();
                 let to = h.0 as isize;
                 work(h, move || {
-                    let w = wlan::read();
-                    data(|d| d.wifi = Some(w));
+                    let (w, b) = (wlan::read(), crate::sys::bluetooth());
+                    data(|d| {
+                        d.wifi = Some(w);
+                        d.bluetooth = Some(b);
+                    });
                     tell(to);
                     wlan::scan();
                     std::thread::sleep(std::time::Duration::from_secs(3));
@@ -649,6 +675,7 @@ impl System {
             }
             5 => self.walls = art::wallpapers(),
             9 => work(h, safety),
+            p if p >= more::SUB => more::load(p, h),
             _ => {}
         }
         unsafe {
@@ -702,6 +729,7 @@ impl System {
                     });
                 });
             }
+            Pick::Run(f) => f(self.hwnd, 0.0),
             Pick::Nothing => return,
         }
         self.build();
@@ -731,6 +759,16 @@ impl System {
                     data(|d| d.bluetooth = Some(b));
                 });
             }
+            T_AIR => work(self.hwnd, move || {
+                wlan::set_radio(!on);
+                crate::sys::set_bluetooth(!on);
+                std::thread::sleep(std::time::Duration::from_millis(if on { 300 } else { 2500 }));
+                let (w, b) = (wlan::read(), crate::sys::bluetooth());
+                data(|d| {
+                    d.wifi = Some(w);
+                    d.bluetooth = Some(b);
+                });
+            }),
             _ => set_toggle(t, on),
         }
         self.build();
@@ -769,10 +807,7 @@ impl System {
 
     fn act(&mut self, id: u32, target: &str) {
         match id {
-            A_NATIVE | A_RENAME | A_UPDATE | A_SECURITY => ui::open_native(target),
-            A_SOUNDCPL | A_NETCONN => {
-                let _ = std::process::Command::new("control.exe").arg(target).spawn();
-            }
+            A_NATIVE | A_SECURITY => ui::open_native(target),
             A_DISKS => ctx::open("rusted:disks"),
             A_CLOCK => ctx::open("rusted:clock"),
             A_HOME => ctx::open_args("rusted:files", &std::env::var("USERPROFILE").unwrap_or_default()),
@@ -817,6 +852,15 @@ impl System {
                     std::thread::spawn(move || set_brightness(t));
                 }
             }
+            id if id >= S_ROW => {
+                self.held = t;
+                if done {
+                    if let Some(Item::Slide(.., f)) = self.items.get((id - S_ROW) as usize).cloned() {
+                        f(self.hwnd, t);
+                        self.build();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -826,6 +870,9 @@ impl System {
         Some(match self.items.get(i)? {
             Item::Info(..) => 38.0,
             Item::Toggle(_, d, _) | Item::Link(_, d, ..) => if d.is_empty() { 40.0 } else { 52.0 },
+            Item::Sub(_, d, _) | Item::Flip(_, d, ..) | Item::Choose(_, d, ..) | Item::Do(_, d, ..) => if d.is_empty() { 40.0 } else { 52.0 },
+            Item::Slide(..) => 44.0,
+            Item::Font(_) => 58.0,
             Item::Seg(..) => 46.0,
             Item::Pick(_, _, sub, ..) => if sub.is_empty() { 42.0 } else { 52.0 },
             Item::App(_) => 48.0,
@@ -1050,7 +1097,7 @@ impl System {
         if self.find.text.trim().is_empty() {
             // account
             let id = H_NAV + 7;
-            let on = self.page == 7;
+            let on = self.page == 7 || self.page >= more::SUB && more::about(self.page).1 == 7;
             if on {
                 s.rrect(10.0, y, SIDE_W - 20.0, 50.0, 9.0, ACCENT);
             } else {
@@ -1064,11 +1111,16 @@ impl System {
             self.kit.hits.add(id, 10.0, y, SIDE_W - 20.0, 50.0);
             y += 62.0;
         }
-        let nav: Vec<(usize, &str, char, u32)> = self.found().into_iter().map(|i| (i, PAGES[i].0, PAGES[i].1, PAGES[i].2)).collect();
+        let nav: Vec<(usize, &str, char, u32)> = self
+            .found()
+            .into_iter()
+            .map(|i| if i >= more::SUB { (i, more::PAGES[i - more::SUB].name, PAGES[more::PAGES[i - more::SUB].parent].1, PAGES[more::PAGES[i - more::SUB].parent].2) } else { (i, PAGES[i].0, PAGES[i].1, PAGES[i].2) })
+            .collect();
         if nav.is_empty() {
             s.text("No results", 10.0, y + 10.0, SIDE_W - 20.0, 24.0, T_BODY, 400, DIM, Align::C);
         }
-        self.kit.nav(s, &nav, &[4, 6, 8], self.page, y, h, H_NAV, true);
+        let sel = if self.page >= more::SUB && self.find.text.trim().is_empty() { more::about(self.page).1 } else { self.page };
+        self.kit.nav(s, &nav, &[4, 6, 8], sel, y, h, H_NAV, true);
     }
 }
 
@@ -1174,6 +1226,44 @@ impl App for System {
                     }
                     self.kit.hits.add(id, x0, y, cw, rh);
                 }
+                Item::Sub(t, d, _) => {
+                    ui::hover_row(s, x0, y, cw, rh, f);
+                    two(s, &t, &d, cw - 60.0);
+                    s.glyph('\u{E76C}', tr - 18.0, y, 18.0, rh, 10.0, DIM);
+                    self.kit.hits.add(id, x0, y, cw, rh);
+                }
+                Item::Flip(t, d, on, _) => {
+                    two(s, &t, &d, cw - 90.0);
+                    appkit::switch(s, &format!("sub{}|{t}", self.page), tr - 40.0, y + rh / 2.0 - 12.0, on, true);
+                    self.kit.hits.add(id, x0, y, cw, rh);
+                }
+                Item::Choose(t, d, list, at, _) => {
+                    ui::hover_row(s, x0, y, cw, rh, f);
+                    two(s, &t, &d, cw * 0.62);
+                    let now = at.and_then(|i| list.get(i)).map(|s| s.as_str()).unwrap_or("Choose");
+                    s.text(now, x0 + cw * 0.5, y, cw * 0.5 - 38.0, rh, T_BODY, 400, DIM, Align::R);
+                    s.glyph('\u{E70D}', tr - 16.0, y, 16.0, rh, 9.0, DIM);
+                    self.kit.hits.add(id, x0, y, cw, rh);
+                }
+                Item::Slide(t, v, say, _) => {
+                    let v = if self.drag == Some(S_ROW + r as u32) { self.held } else { v }.clamp(0.0, 1.0);
+                    s.text(&t, tx, y, cw * 0.36, rh, T_BODY, 400, FG, Align::L);
+                    s.text(&say(v), tr - 100.0, y, 100.0, rh, T_BODY, 400, DIM, Align::R);
+                    let (sx, sw) = (x0 + cw * 0.4, cw * 0.6 - 126.0);
+                    appkit::slider(s, sx, y + rh / 2.0 - 12.0, sw, v, f > 0.5 || self.drag == Some(S_ROW + r as u32));
+                    self.sliders.push((r, sx, sw, S_ROW + r as u32));
+                    self.kit.hits.add(id, sx - 10.0, y, sw + 20.0, rh);
+                }
+                Item::Do(t, d, b, _) => {
+                    let bw = s.measure(b, 13.0, 500) + 28.0;
+                    two(s, &t, &d, cw - bw - 44.0);
+                    appkit::button(s, tr - bw, y + rh / 2.0 - 13.0, bw, 26.0, b, f > 0.5, false, true);
+                    self.kit.hits.add(id, tr - bw, y + rh / 2.0 - 13.0, bw, 26.0);
+                }
+                Item::Font(n) => {
+                    s.text(&n, tx, y + 7.0, cw - 28.0, 16.0, 11.5, 400, DIM, Align::L);
+                    s.text_in(&n, "The quick brown fox jumps over the lazy dog", tx, y + 24.0, cw - 28.0, 28.0, 18.0, FG);
+                }
                 Item::Pick(g, name, sub, on, p) => {
                     let live = !matches!(p, Pick::Nothing);
                     if live {
@@ -1238,10 +1328,16 @@ impl App for System {
             s.glyph(g, x, 10.0, 32.0, 32.0, 12.0, if on { FG } else { alpha(FG, 0.28) });
             self.kit.hits.add(id, x, 10.0, 32.0, 32.0);
         }
-        s.text(PAGES[self.page].0, bx + 84.0, 0.0, w - bx - 100.0, top, 15.5, 700, FG, Align::L);
-        if self.page == 6 {
+        let (title, search) = if self.page >= more::SUB {
+            let (t, _, s) = more::about(self.page);
+            (t, s)
+        } else {
+            (PAGES[self.page].0.to_string(), self.page == 6)
+        };
+        s.text(&title, bx + 84.0, 0.0, w - bx - 100.0, top, 15.5, 700, FG, Align::L);
+        if search {
             let sw = 220.0f32.min((w - SIDE_W) * 0.4);
-            self.search.draw(s, w - 14.0 - sw, 12.0, sw, 28.0, "Search apps", self.kit.fade(H_SEARCH));
+            self.search.draw(s, w - 14.0 - sw, 12.0, sw, 28.0, if self.page == 6 { "Search apps" } else { "Search" }, self.kit.fade(H_SEARCH));
             self.kit.hits.add(H_SEARCH, w - 14.0 - sw, 12.0, sw, 28.0);
         }
         ui::bar_edge(s, SIDE_W, w, self.kit.scroll);
@@ -1297,7 +1393,7 @@ impl App for System {
                 match self.kit.clicked(lp) {
                     Some(H_BACK) => self.step(false),
                     Some(H_FWD) => self.step(true),
-                    Some(id) if (H_NAV..H_NAV + PAGES.len() as u32).contains(&id) => self.go((id - H_NAV) as usize),
+                    Some(id) if (H_NAV..H_NAV + PAGES.len() as u32).contains(&id) || (H_NAV + more::SUB as u32..H_ROW).contains(&id) => self.go((id - H_NAV) as usize),
                     Some(id) if id >= H_OPT => {
                         self.option(((id - H_OPT) / 10) as usize, ((id - H_OPT) % 10) as usize);
                     }
@@ -1309,6 +1405,29 @@ impl App for System {
                             }
                             Some(Item::Link(_, _, a, _, target)) => self.act(a, &target),
                             Some(Item::Pick(.., p)) => self.pick(p),
+                            Some(Item::Sub(.., p)) => self.go(p),
+                            Some(Item::Flip(_, _, on, f)) => {
+                                f(hwnd, if on { 0.0 } else { 1.0 });
+                                self.build();
+                            }
+                            Some(Item::Do(.., f)) => {
+                                f(hwnd, 0.0);
+                                self.build();
+                            }
+                            Some(Item::Choose(_, _, list, at, f)) => {
+                                use crate::menu::Entry;
+                                let names: Vec<String> = list.iter().enumerate().map(|(i, n)| if Some(i) == at { format!("\u{2713} {n}") } else { n.clone() }).collect();
+                                let e: Vec<Entry> = names.iter().enumerate().map(|(i, n)| Entry::Item(i + 1, n)).collect();
+                                let mut p = POINT::default();
+                                unsafe {
+                                    let _ = GetCursorPos(&mut p);
+                                }
+                                let n = crate::menu::show(&e, p.x, p.y, false);
+                                if n > 0 && Some(n - 1) != at {
+                                    f(hwnd, (n - 1) as f32);
+                                    self.build();
+                                }
+                            }
                             Some(Item::Art(Art::Drive(root, ..))) => ctx::open_args("rusted:files", &root),
                             Some(Item::App(i)) => self.uninstall(i),
                             _ => {}
@@ -1388,7 +1507,13 @@ impl App for System {
                 use windows::Win32::UI::Input::KeyboardAndMouse::*;
                 let vk = VIRTUAL_KEY(wp.0 as u16);
                 if !self.search.focused && !self.find.focused {
-                    if vk == VK_DOWN && self.page + 1 < PAGES.len() {
+                    if self.page >= more::SUB {
+                        if matches!(vk, VK_UP | VK_DOWN) {
+                            self.kit.scroll_to = (self.kit.scroll_to + if vk == VK_DOWN { 60.0 } else { -60.0 }).clamp(0.0, (self.kit.content_h - self.kit.view_h).max(0.0));
+                        } else if vk == VK_ESCAPE {
+                            self.step(false);
+                        }
+                    } else if vk == VK_DOWN && self.page + 1 < PAGES.len() {
                         self.go(self.page + 1);
                     } else if vk == VK_UP && self.page > 0 {
                         self.go(self.page - 1);
@@ -1410,6 +1535,12 @@ impl App for System {
 /// Page for an ms-settings: link or a page name
 pub fn page_for(arg: &str) -> usize {
     let a = arg.to_lowercase();
+    if let Some(p) = a.strip_prefix("ms-settings:").and_then(more::page_for) {
+        return p;
+    }
+    if let Some(p) = more::PAGES.iter().position(|p| p.name.eq_ignore_ascii_case(&a)) {
+        return more::SUB + p;
+    }
     let a = a.trim_start_matches("ms-settings:");
     let pick = [
         (&["sound", "display", "bluetooth", "devices", "nightlight", "mousetouchpad"][..], 1),
@@ -1445,10 +1576,12 @@ pub fn main(arg: Option<String>) {
             apps_loaded: false,
             search: Input::default(),
             find: Input::default(),
-            trail: vec![page],
-            at: 0,
+            // the way back from a detailed page leads to its main page
+            trail: if page >= more::SUB { vec![more::about(page).1, page] } else { vec![page] },
+            at: (page >= more::SUB) as usize,
             sliders: Vec::new(),
             drag: None,
+            held: 0.0,
             volume: 0.0,
             bright: None,
             power_mode: 1,

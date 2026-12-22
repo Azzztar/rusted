@@ -37,7 +37,7 @@ const CATS: &[(&str, &[Tool])] = &[
             t("System", "About this PC, Windows version and tools", '\u{E770}', 0x0a84ff, Run::Rusted("system", "system")),
             t("Device Manager", "Hardware and drivers", '\u{E772}', 0xff9f0a, Run::Rusted("devices", "")),
             t("Task Manager", "Apps, processes and performance", '\u{E9D9}', 0x32ade6, Run::Rusted("taskmgr", "")),
-            t("Power Options", "Power plans and lid and button actions", '\u{EBA6}', 0x30d158, Run::Cmd("control.exe", "powercfg.cpl")),
+            t("Power Options", "Power plans and lid and button actions", '\u{EBA6}', 0x30d158, Run::Rusted("system", "ms-settings:power")),
             t("Windows Security", "Virus protection and firewall", '\u{E83D}', 0x30d158, Run::Native("windowsdefender:")),
             t("Windows Defender Firewall", "Allow apps through the firewall", '\u{E785}', 0xff453a, Run::Cmd("control.exe", "firewall.cpl")),
             t("Advanced System Settings", "Performance, user profiles and startup", '\u{E90F}', 0x8e8e93, Run::Cmd("SystemPropertiesAdvanced.exe", "")),
@@ -48,7 +48,7 @@ const CATS: &[(&str, &[Tool])] = &[
     (
         "Network and Internet",
         &[
-            t("Network Connections", "Ethernet, Wi-Fi and VPN adapters", '\u{E968}', 0x0a84ff, Run::Cmd("control.exe", "ncpa.cpl")),
+            t("Network Connections", "Ethernet, Wi-Fi and VPN adapters", '\u{E968}', 0x0a84ff, Run::Rusted("system", "ms-settings:network-ethernet")),
             t("Network Status", "Connection and internet status", '\u{E701}', 0x64d2ff, Run::Rusted("system", "network")),
             t("Internet Options", "Proxy, security zones and certificates", '\u{E774}', 0x0a84ff, Run::Cmd("control.exe", "inetcpl.cpl")),
         ],
@@ -56,19 +56,19 @@ const CATS: &[(&str, &[Tool])] = &[
     (
         "Hardware and Sound",
         &[
-            t("Sound", "Playback and recording devices", '\u{E767}', 0xff375f, Run::Cmd("control.exe", "mmsys.cpl")),
-            t("Mouse", "Buttons, pointers and wheel", '\u{E962}', 0x8e8e93, Run::Cmd("control.exe", "main.cpl")),
-            t("Devices and Printers", "Printers, scanners and paired devices", '\u{E749}', 0x5e5ce6, Run::Native("ms-settings:printers")),
-            t("Bluetooth", "Pair and manage Bluetooth devices", '\u{E702}', 0x0a84ff, Run::Native("ms-settings:bluetooth")),
+            t("Sound", "Playback and recording devices", '\u{E767}', 0xff375f, Run::Rusted("system", "sound & display")),
+            t("Mouse", "Buttons, pointers and wheel", '\u{E962}', 0x8e8e93, Run::Rusted("system", "ms-settings:mouse")),
+            t("Devices and Printers", "Printers, scanners and paired devices", '\u{E749}', 0x5e5ce6, Run::Rusted("system", "ms-settings:printers")),
+            t("Bluetooth", "Pair and manage Bluetooth devices", '\u{E702}', 0x0a84ff, Run::Rusted("system", "ms-settings:bluetooth")),
             t("Color Management", "Display color profiles", '\u{E790}', 0xbf5af2, Run::Cmd("colorcpl.exe", "")),
-            t("Display", "Resolution, scale and night light", '\u{E7F4}', 0xff9f0a, Run::Native("ms-settings:display")),
+            t("Display", "Resolution, scale and night light", '\u{E7F4}', 0xff9f0a, Run::Rusted("system", "ms-settings:display")),
         ],
     ),
     (
         "Programs",
         &[
             t("Programs and Features", "Uninstall or change apps", '\u{E71D}', 0xff375f, Run::Rusted("system", "apps")),
-            t("Default Apps", "Which apps open files and links", '\u{E7AC}', 0x0a84ff, Run::Native("ms-settings:defaultapps")),
+            t("Default Apps", "Which apps open files and links", '\u{E7AC}', 0x0a84ff, Run::Rusted("system", "ms-settings:defaultapps")),
             t("Windows Features", "Turn optional features on or off", '\u{E74C}', 0x8e8e93, Run::Cmd("OptionalFeatures.exe", "")),
             t("Startup Apps", "Apps that start when you sign in", '\u{E7E8}', 0x30d158, Run::Rusted("tweaks", "startup")),
         ],
@@ -79,8 +79,8 @@ const CATS: &[(&str, &[Tool])] = &[
             t("Personalization", "Dark mode, colors and wallpaper", '\u{E790}', 0xbf5af2, Run::Rusted("system", "personalization")),
             t("Rusted Settings", "Menu bar, Dock, themes and fonts", '\u{E713}', 0x8e5cff, Run::Rusted("settings", "")),
             t("File Explorer Options", "Views, hidden files and search", '\u{E8B7}', 0xffb340, Run::Cmd("control.exe", "folders")),
-            t("Fonts", "Installed fonts", '\u{E8D2}', 0x8e8e93, Run::Cmd("control.exe", "fonts")),
-            t("Accessibility", "Text size, contrast and narrator", '\u{E776}', 0x0a84ff, Run::Native("ms-settings:easeofaccess")),
+            t("Fonts", "Installed fonts", '\u{E8D2}', 0x8e8e93, Run::Rusted("system", "ms-settings:fonts")),
+            t("Accessibility", "Text size, contrast and narrator", '\u{E776}', 0x0a84ff, Run::Rusted("system", "ms-settings:easeofaccess")),
         ],
     ),
     (
@@ -94,9 +94,9 @@ const CATS: &[(&str, &[Tool])] = &[
     (
         "Clock and Region",
         &[
-            t("Date and Time", "Time zone and clock", '\u{E775}', 0x5e5ce6, Run::Cmd("control.exe", "timedate.cpl")),
-            t("Region", "Formats for dates, times and numbers", '\u{E774}', 0x30d158, Run::Cmd("control.exe", "intl.cpl")),
-            t("Language", "Display and typing languages", '\u{E8C1}', 0x0a84ff, Run::Native("ms-settings:regionlanguage")),
+            t("Date and Time", "Time zone and clock", '\u{E775}', 0x5e5ce6, Run::Rusted("system", "ms-settings:dateandtime")),
+            t("Region", "Formats for dates, times and numbers", '\u{E774}', 0x30d158, Run::Rusted("system", "ms-settings:regionlanguage")),
+            t("Language", "Display and typing languages", '\u{E8C1}', 0x0a84ff, Run::Rusted("system", "ms-settings:regionlanguage")),
         ],
     ),
     (

@@ -904,7 +904,7 @@ impl Panel {
             WIFI_SWITCH | C_WIFI => self.set_wifi(),
             WIFI_SETTINGS => self.go("network"),
             LOCATION => {
-                ui::open_native("ms-settings:privacy-location");
+                ctx::open_args("rusted:system", "ms-settings:privacy-location");
                 self.hide();
             }
             JOIN => {

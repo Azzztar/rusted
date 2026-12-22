@@ -311,7 +311,7 @@ fn page(i: usize) -> Vec<Row> {
             row("Volume display", "The volume keys show Rusted's own display.", Toggle("volume_hud")),
             head("File Types"),
             row("Show Rusted in \u{201C}Open with\u{201D}", "Text files open in Notes and pictures in Photos when you choose Rusted.", Custom(C_ASSOC)),
-            row("Make Rusted the default app", "Right-click a file, choose Open with > Choose another app, select Rusted and then Always. Windows allows default apps to be changed only this way.", Button(B_DEFAULTS, "Default Apps")),
+            row("Make Rusted the default app", "Pick a file type, select Rusted in the window of Windows and then Always.", Button(B_DEFAULTS, "Default Apps")),
         ],
         "Files" => vec![
             head("Files"),
@@ -486,8 +486,8 @@ impl Settings {
                     cfg::notify();
                 }
             }
-            B_DEFAULTS => ctx::open("ms-settings:defaultapps"),
-            B_PERSONALIZE => ctx::open("ms-settings:personalization"),
+            B_DEFAULTS => ctx::open_args("rusted:system", "ms-settings:defaultapps"),
+            B_PERSONALIZE => ctx::open_args("rusted:system", "personalization"),
             B_UPDATE => {
                 crate::update::press(self.hwnd);
                 self.rows = page(self.page);

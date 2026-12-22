@@ -640,7 +640,7 @@ impl App for Rapikan {
                         }
                         ctx::animate();
                     }
-                    Some(H_DEFAULTS) => ctx::open("ms-settings:defaultapps"),
+                    Some(H_DEFAULTS) => ctx::open_args("rusted:system", "ms-settings:defaultapps"),
                     Some(id) if (H_CAT..H_ROW).contains(&id) => {
                         if self.cat != CATS[(id - H_CAT) as usize].0 {
                             self.fade = 0.0;
