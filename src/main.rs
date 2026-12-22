@@ -179,7 +179,7 @@ fn redraw_icons() {
     with(&SWITCHER, |s| s.render());
     with(&BANNER, |s| s.render());
     with(&DESKTOP, |d| d.redraw());
-    with(&OVERVIEW, |s| s.render());
+    with(&OVERVIEW, |s| s.icons_changed());
 }
 
 /// Open a panel of the menu bar (toggles when it is already open)

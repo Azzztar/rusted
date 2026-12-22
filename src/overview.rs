@@ -1,5 +1,6 @@
 //! Task View: every open window as a live preview, gliding from its place on screen into a grid, with
-//! the virtual desktops on top. The previews are drawn by Windows itself, so they cost almost nothing.
+//! the virtual desktops on top. The previews are drawn by Windows itself, on a sheet of glass above
+//! this window. Titles and backdrop are drawn once and only fade, so a step costs almost nothing.
 use crate::cfg;
 use crate::ctx;
 use crate::gfx::{self, alpha, Align, Surface, ACCENT, FG};
@@ -24,6 +25,10 @@ struct Item {
 
 pub struct Overview {
     hwnd: HWND,
+    /// holds the previews; the mouse goes through it
+    glass: HWND,
+    /// has to be drawn again when everything has arrived
+    stale: bool,
     surf: Option<Surface>,
     k: f32,
     geom: (i32, i32, i32, i32),
@@ -87,7 +92,25 @@ fn shortcut(vk: VIRTUAL_KEY, times: usize) {
 
 impl Overview {
     pub fn new(hwnd: HWND) -> Self {
-        Overview { hwnd, surf: None, k: 1.0, geom: (0, 0, 0, 0), items: Vec::new(), sel: 0, hover: None, over_close: false, shown: Instant::now(), closing: None, desks: Vec::new(), desk: 0, desk_hits: Vec::new(), desk_hover: None }
+        let glass = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                windows::core::w!("RustedGenie"),
+                None,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                // stays above its owner
+                Some(hwnd),
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap_or(hwnd);
+        Overview { hwnd, glass, stale: false, surf: None, k: 1.0, geom: (0, 0, 0, 0), items: Vec::new(), sel: 0, hover: None, over_close: false, shown: Instant::now(), closing: None, desks: Vec::new(), desk: 0, desk_hits: Vec::new(), desk_hover: None }
     }
 
     pub fn toggle(&mut self) {
@@ -121,7 +144,7 @@ impl Overview {
         list.sort_by_key(|w| order.iter().position(|h| *h == w.hwnd).unwrap_or(usize::MAX));
         self.items.clear();
         for w in list.into_iter().take(40) {
-            let thumb = unsafe { DwmRegisterThumbnail(self.hwnd, w.hwnd) }.unwrap_or(0);
+            let thumb = unsafe { DwmRegisterThumbnail(self.glass, w.hwnd) }.unwrap_or(0);
             let mut r = RECT::default();
             unsafe {
                 if IsIconic(w.hwnd).as_bool() {
@@ -141,12 +164,16 @@ impl Overview {
         }
         self.layout();
         self.shown = Instant::now();
-        self.render();
+        ctx::timed("open:draw", || self.render());
+        self.place(0.0);
         let (x, y, w, h) = self.geom;
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW);
+            let _ = SetWindowPos(self.glass, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
         }
-        wins::activate(self.hwnd);
+        ctx::timed("open:front", || wins::activate(self.hwnd));
+        // the way starts when everything is ready
+        self.shown = Instant::now();
         ctx::animate();
     }
 
@@ -231,6 +258,7 @@ impl Overview {
         self.surf = None;
         self.closing = None;
         unsafe {
+            let _ = ShowWindow(self.glass, SW_HIDE);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
@@ -257,12 +285,51 @@ impl Overview {
                 return false;
             }
         }
-        self.render();
+        let t = self.progress();
+        gfx::fade(self.hwnd, t);
+        self.place(t);
+        let moving = self.moving();
+        if !moving && self.stale {
+            self.render();
+        }
+        moving
+    }
+
+    fn moving(&self) -> bool {
         self.closing.is_some() || self.shown.elapsed().as_secs_f32() < cfg::dur_of("anim_overview", 0.42)
+    }
+
+    pub fn icons_changed(&mut self) {
+        if self.moving() {
+            self.stale = true;
+        } else {
+            self.render();
+        }
+    }
+
+    /// Move the previews; `t` = 0 on screen, 1 in the grid
+    fn place(&self, t: f32) {
+        for it in self.items.iter().filter(|i| i.thumb != 0) {
+            let p = |a: f32, b: f32| a + (b - a) * t;
+            let r = (p(it.from.0, it.to.0), p(it.from.1, it.to.1), p(it.from.2, it.to.2), p(it.from.3, it.to.3));
+            let props = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
+                rcDestination: RECT { left: r.0.round() as i32, top: r.1.round() as i32, right: (r.0 + r.2).round() as i32, bottom: (r.1 + r.3).round() as i32 },
+                opacity: if unsafe { IsIconic(it.win.hwnd) }.as_bool() { (t * 255.0) as u8 } else { 255 },
+                fVisible: TRUE,
+                ..Default::default()
+            };
+            unsafe {
+                let _ = DwmUpdateThumbnailProperties(it.thumb, &props);
+            }
+        }
     }
 
     pub fn render(&mut self) {
         let t = self.progress();
+        // the highlight waits until its window has arrived
+        let opening = self.closing.is_none() && self.moving();
+        self.stale = opening;
         let k = self.k;
         let (gx, gy, gw, gh) = self.geom;
         let Some(s) = self.surf.as_mut() else { return };
@@ -271,8 +338,7 @@ impl Overview {
         }
         let (w, h) = (gw as f32 / k, gh as f32 / k);
         s.raw = true;
-        s.rrect(0.0, 0.0, w, h, 0.0, (0.05, 0.05, 0.07, 0.82 * t));
-        s.opacity = t;
+        s.rrect(0.0, 0.0, w, h, 0.0, (0.05, 0.05, 0.07, 0.82));
         // desktops
         self.desk_hits.clear();
         let bw = 128.0;
@@ -295,10 +361,9 @@ impl Overview {
             s.text("No open windows", 0.0, h / 2.0 - 20.0, w, 40.0, 20.0, 600, (1.0, 1.0, 1.0, 0.7), Align::C);
         }
         for (i, it) in self.items.iter().enumerate() {
-            let p = |a: f32, b: f32| a + (b - a) * t;
-            let r = (p(it.from.0, it.to.0), p(it.from.1, it.to.1), p(it.from.2, it.to.2), p(it.from.3, it.to.3));
+            let r = it.to;
             let (dx, dy, dw, dh) = (r.0 / k, r.1 / k, r.2 / k, r.3 / k);
-            let on = self.hover == Some(i) || (self.hover.is_none() && self.sel == i);
+            let on = !opening && (self.hover == Some(i) || (self.hover.is_none() && self.sel == i));
             s.raw = false;
             if on {
                 s.rrect(dx - 7.0, dy - CAP - 1.0, dw + 14.0, dh + CAP + 8.0, 12.0, alpha(ACCENT, 0.9));
@@ -321,27 +386,15 @@ impl Overview {
             }
             s.raw = true;
             s.text(title, dx + 26.0, dy - 30.0, (dw - 54.0).max(40.0), 24.0, 12.5, 600, ink, Align::L);
-            if self.hover == Some(i) {
+            if on && self.hover == Some(i) {
                 s.circle(dx + dw - 12.0, dy - 18.0, 10.0, if self.over_close { (1.0, 0.27, 0.23, 1.0) } else { (0.0, 0.0, 0.0, 0.35) });
                 s.glyph('\u{E8BB}', dx + dw - 22.0, dy - 28.0, 20.0, 20.0, 8.5, white);
-            }
-            if it.thumb != 0 {
-                let props = DWM_THUMBNAIL_PROPERTIES {
-                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
-                    rcDestination: RECT { left: r.0 as i32, top: r.1 as i32, right: (r.0 + r.2) as i32, bottom: (r.1 + r.3) as i32 },
-                    opacity: if unsafe { IsIconic(it.win.hwnd) }.as_bool() { (t * 255.0) as u8 } else { 255 },
-                    fVisible: TRUE,
-                    ..Default::default()
-                };
-                unsafe {
-                    let _ = DwmUpdateThumbnailProperties(it.thumb, &props);
-                }
             }
         }
         let _ = FG;
         s.raw = false;
         s.opacity = 1.0;
-        s.present(self.hwnd, gx, gy, gw, gh);
+        s.present_faded(self.hwnd, gx, gy, gw, gh, t);
     }
 
     fn go(&mut self, i: usize) {
@@ -397,6 +450,7 @@ impl Overview {
                         self.hover = None;
                         self.sel = self.sel.min(self.items.len().saturating_sub(1));
                         self.layout();
+                        self.place(1.0);
                         self.render();
                     }
                     (Some(i), _) => self.close(Some(i)),

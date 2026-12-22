@@ -192,6 +192,14 @@ fn rf(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
+/// Change only the opacity of a layered window; Windows keeps its picture
+pub fn fade(hwnd: HWND, a: f32) {
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (a * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+    unsafe {
+        let _ = UpdateLayeredWindow(hwnd, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA);
+    }
+}
+
 impl Surface {
     pub fn new(k: f32) -> Result<Self> {
         Self::with_mode(k, false)
@@ -317,12 +325,17 @@ impl Surface {
     }
 
     pub fn present(&mut self, hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
+        self.present_faded(hwnd, x, y, w, h, 1.0);
+    }
+
+    /// Show the picture with an opacity that `fade` can change without drawing again
+    pub fn present_faded(&mut self, hwnd: HWND, x: i32, y: i32, w: i32, h: i32, a: f32) {
         unsafe {
             if self.rt.EndDraw(None, None).is_err() {
                 // perangkat grafis hilang: bitmap lama tidak berlaku lagi
                 self.bitmaps.clear();
             }
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (a * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
             let _ = UpdateLayeredWindow(hwnd, None, Some(&POINT { x, y }), Some(&SIZE { cx: w, cy: h }), Some(self.dc), Some(&POINT { x: 0, y: 0 }), COLORREF(0), Some(&blend), ULW_ALPHA);
         }
     }

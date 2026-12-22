@@ -127,7 +127,7 @@ pub fn is_app_window(h: HWND) -> bool {
 
 /// Jendela shell Rusted sendiri (bukan app Rusted seperti Berkas)
 pub fn is_shell_class(cls: &str) -> bool {
-    matches!(cls, "RustedMsg" | "RustedBar" | "RustedDock" | "RustedLauncher" | "RustedDesktop" | "RustedPanel" | "RustedHud" | "RustedSwitcher" | "RustedPopup" | "RustedBanner" | "RustedOverview" | "RustedPalette")
+    matches!(cls, "RustedMsg" | "RustedBar" | "RustedDock" | "RustedLauncher" | "RustedDesktop" | "RustedPanel" | "RustedHud" | "RustedSwitcher" | "RustedPopup" | "RustedBanner" | "RustedOverview" | "RustedGenie" | "RustedPalette")
 }
 
 thread_local! {
