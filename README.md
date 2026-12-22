@@ -89,6 +89,7 @@ At idle Rusted does not free memory: Explorer keeps running behind it, so Rusted
 - Time: from the launch until the app's window is on screen, not until all its content has loaded. Median of 4 launches for Windows and 8 for Rusted, including the slower first one.
 - Memory: private working set of the app's own process, 2 seconds after its window appears. For File Explorer it is the increase in `explorer.exe`.
 - Idle: 20 seconds without input, with the same other apps open. Memory is the median of 10 readings; Rusted's CPU is its share of all cores.
+- The idle table uses the run with Rusted made before the Windows apps were opened. A second run with Rusted, made after them, showed 8,531 MB in use: `explorer.exe` had grown from 66 MB to 273 MB after the File Explorer launches. Rusted itself used 34 MB in both runs.
 - Results on other computers will differ.
 
 </details>
