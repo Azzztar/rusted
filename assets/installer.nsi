@@ -8,7 +8,7 @@ Unicode true
 Var Update
 Var KeepShell
 
-!define VERSION "1.7.1"
+!define VERSION "1.8.0"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Rusted"
 !define WINLOGON "Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -110,6 +110,12 @@ Section "Rusted (required)" SecMain
   CreateShortcut "$SMPROGRAMS\Rusted\Event Viewer.lnk" "$INSTDIR\rusted.exe" "events" "$INSTDIR\icons\events.ico"
   CreateShortcut "$SMPROGRAMS\Rusted\Registry Editor.lnk" "$INSTDIR\rusted.exe" "registry" "$INSTDIR\icons\registry.ico"
   CreateShortcut "$SMPROGRAMS\Rusted\Disk Management.lnk" "$INSTDIR\rusted.exe" "disks" "$INSTDIR\icons\disks.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\Security.lnk" "$INSTDIR\rusted.exe" "security" "$INSTDIR\icons\security.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\Magnifier.lnk" "$INSTDIR\rusted.exe" "magnifier" "$INSTDIR\icons\magnifier.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\Keyboard.lnk" "$INSTDIR\rusted.exe" "keyboard" "$INSTDIR\icons\keyboard.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\Task Scheduler.lnk" "$INSTDIR\rusted.exe" "tasks" "$INSTDIR\icons\tasks.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\System Information.lnk" "$INSTDIR\rusted.exe" "sysinfo" "$INSTDIR\icons\sysinfo.ico"
+  CreateShortcut "$SMPROGRAMS\Rusted\System Configuration.lnk" "$INSTDIR\rusted.exe" "recovery" "$INSTDIR\icons\recovery.ico"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "Rusted"

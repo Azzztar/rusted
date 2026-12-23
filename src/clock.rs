@@ -68,6 +68,12 @@ const CITIES: [(&str, &str); 48] = [
 
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/// "Wednesday, 23 December"
+pub fn date_line(t: &windows::Win32::Foundation::SYSTEMTIME) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    format!("{}, {} {}", DAYS[t.wDayOfWeek as usize % 7], t.wDay, MONTHS[(t.wMonth as usize + 11) % 12])
+}
+
 const H_NAV: u32 = 1;
 const H_ADD: u32 = 10;
 const H_SEARCH: u32 = 11;

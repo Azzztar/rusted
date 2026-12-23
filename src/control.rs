@@ -14,8 +14,6 @@ enum Run {
     Rusted(&'static str, &'static str),
     /// program and arguments
     Cmd(&'static str, &'static str),
-    /// ms-settings: or shell link, opened by Windows itself
-    Native(&'static str),
 }
 
 struct Tool {
@@ -38,11 +36,11 @@ const CATS: &[(&str, &[Tool])] = &[
             t("Device Manager", "Hardware and drivers", '\u{E772}', 0xff9f0a, Run::Rusted("devices", "")),
             t("Task Manager", "Apps, processes and performance", '\u{E9D9}', 0x32ade6, Run::Rusted("taskmgr", "")),
             t("Power Options", "Power plans and lid and button actions", '\u{EBA6}', 0x30d158, Run::Rusted("system", "ms-settings:power")),
-            t("Windows Security", "Virus protection and firewall", '\u{E83D}', 0x30d158, Run::Native("windowsdefender:")),
-            t("Windows Defender Firewall", "Allow apps through the firewall", '\u{E785}', 0xff453a, Run::Cmd("control.exe", "firewall.cpl")),
+            t("Windows Security", "Virus protection and firewall", '\u{E83D}', 0x30d158, Run::Rusted("security", "")),
+            t("Firewall", "Allow apps through the firewall", '\u{E785}', 0xff453a, Run::Rusted("system", "firewall apps")),
             t("Advanced System Settings", "Performance, user profiles and startup", '\u{E90F}', 0x8e8e93, Run::Cmd("SystemPropertiesAdvanced.exe", "")),
-            t("Environment Variables", "PATH and other variables", '\u{E943}', 0x5e5ce6, Run::Cmd("rundll32.exe", "sysdm.cpl,EditEnvironmentVariables")),
-            t("Recovery", "Restore points and system restore", '\u{E777}', 0xff9f0a, Run::Cmd("rstrui.exe", "")),
+            t("Environment Variables", "PATH and other variables", '\u{E943}', 0x5e5ce6, Run::Rusted("system", "environment variables")),
+            t("Recovery", "Restore points and system restore", '\u{E777}', 0xff9f0a, Run::Rusted("system", "startup and recovery")),
         ],
     ),
     (
@@ -105,10 +103,14 @@ const CATS: &[(&str, &[Tool])] = &[
             t("Services", "Start, stop and configure services", '\u{E912}', 0x8e8e93, Run::Cmd("mmc.exe", "services.msc")),
             t("Event Viewer", "System and app logs", '\u{E7BA}', 0xff9f0a, Run::Cmd("mmc.exe", "eventvwr.msc")),
             t("Disk Management", "Partitions and volumes", '\u{EDA2}', 0x0a84ff, Run::Cmd("mmc.exe", "diskmgmt.msc")),
-            t("Task Scheduler", "Tasks that run automatically", '\u{E823}', 0x30d158, Run::Cmd("mmc.exe", "taskschd.msc")),
+            t("Task Scheduler", "Tasks that run automatically", '\u{E823}', 0x30d158, Run::Rusted("tasks", "")),
             t("Registry Editor", "Advanced Windows settings", '\u{E8F1}', 0x64d2ff, Run::Cmd("regedit.exe", "")),
             t("Disk Cleanup", "Free up space", '\u{E74D}', 0xff375f, Run::Cmd("cleanmgr.exe", "")),
             t("Windows Tweaks", "Privacy, services and built-in apps", '\u{E945}', 0x30d158, Run::Rusted("tweaks", "")),
+            t("System Information", "Hardware and Windows details", '\u{E946}', 0x0a84ff, Run::Rusted("sysinfo", "")),
+            t("System Configuration", "Startup, services and recovery", '\u{E90F}', 0x8e8e93, Run::Rusted("recovery", "")),
+            t("Magnifier", "Make the screen larger", '\u{E8A3}', 0x0a84ff, Run::Rusted("magnifier", "")),
+            t("On-Screen Keyboard", "Type with the mouse", '\u{E765}', 0x8e8e93, Run::Rusted("keyboard", "")),
             t("Command Prompt", "Text commands", '\u{E756}', 0x3a3a3c, Run::Cmd("cmd.exe", "")),
         ],
     ),
@@ -133,7 +135,6 @@ fn launch(r: Run) {
                 ctx::open_args(&format!("rusted:{app}"), arg);
             }
         }
-        Run::Native(link) => ui::open_native(link),
         Run::Cmd(exe, args) => {
             ui::allow_native();
             use std::os::windows::process::CommandExt;
@@ -197,7 +198,7 @@ impl App for Control {
                 ui::tile(s, tool.glyph, tool.color, cx + 14.0, cy + 12.0, 36.0);
                 s.text(tool.name, cx + 62.0, cy - lift + 10.0, tw - 74.0, 20.0, T_BODY, 600, FG, Align::L);
                 s.text(tool.desc, cx + 62.0, cy - lift + 31.0, tw - 74.0, 18.0, T_SMALL, 400, DIM, Align::L);
-                if let Run::Native(_) | Run::Cmd(..) = tool.run {
+                if let Run::Cmd(..) = tool.run {
                     s.glyph('\u{E8A7}', cx + tw - 26.0, cy - lift + 8.0, 18.0, 18.0, 9.0, alpha(DIM, 0.6 * f));
                 }
                 self.kit.hits.add(id, cx, cy, tw, th);

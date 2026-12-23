@@ -113,7 +113,7 @@ pub fn open_args(target: &str, args: &str) {
         c.arg(k.arg());
         if !args.is_empty() {
             c.arg(args);
-        } else if target.to_lowercase().starts_with("ms-settings:") || (k == crate::icons::Kind::Terminal && mapped.is_some()) {
+        } else if (k == crate::icons::Kind::System && target.to_lowercase().starts_with("ms-settings:")) || (k == crate::icons::Kind::Terminal && mapped.is_some()) {
             // keep the page that was asked for
             c.arg(target);
         }

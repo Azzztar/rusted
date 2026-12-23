@@ -142,6 +142,13 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("redirect_control", "1"),
     ("redirect_taskmgr", "1"),
     ("redirect_devices", "1"),
+    ("redirect_security", "1"),
+    ("redirect_access", "1"),
+    // screen clock: minutes without use, 0 = never
+    ("saver_after", "0"),
+    ("saver_style", "wallpaper"),
+    ("saver_lock", "1"),
+    ("magnifier_zoom", "2.0"),
     // files
     ("files_view", "list"),
     ("files_hidden", "0"),

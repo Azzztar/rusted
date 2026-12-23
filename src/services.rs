@@ -118,11 +118,16 @@ fn enumerate() -> Vec<Service> {
 
 /// Run a program with administrator rights and wait for it. None = the user said no.
 pub fn elevated_wait(exe: &str, args: &str) -> Option<u32> {
+    elevated_for(exe, args, 60_000)
+}
+
+/// Waits at most `ms`; 259 = still running
+pub fn elevated_for(exe: &str, args: &str, ms: u32) -> Option<u32> {
     unsafe {
         let (e, a) = (HSTRING::from(exe), HSTRING::from(args));
         let mut i = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOCLOSEPROCESS, lpVerb: w!("runas"), lpFile: PCWSTR(e.as_ptr()), lpParameters: PCWSTR(a.as_ptr()), nShow: SW_HIDE.0, ..Default::default() };
         ShellExecuteExW(&mut i).ok()?;
-        windows::Win32::System::Threading::WaitForSingleObject(i.hProcess, 60_000);
+        windows::Win32::System::Threading::WaitForSingleObject(i.hProcess, ms);
         let mut code = 0;
         let _ = windows::Win32::System::Threading::GetExitCodeProcess(i.hProcess, &mut code);
         let _ = CloseHandle(i.hProcess);

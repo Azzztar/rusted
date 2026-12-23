@@ -12,7 +12,9 @@ Written in Rust with Win32 and Direct2D. No WebView, no Electron, one small `rus
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
 ![Rust](https://img.shields.io/badge/Rust-2021-b7410e)
 
-<img src="docs/settings.png" width="820" alt="Rusted Settings, Appearance page">
+<a href="docs/demo.mp4"><img src="docs/demo.webp" width="820" alt="Rusted demo: Dock, Search, Files, System Settings, Security, themes, on-screen keyboard and screen clock"></a>
+
+[Watch the demo in full quality](docs/demo.mp4)
 
 </div>
 
@@ -44,11 +46,15 @@ To remove Rusted, uninstall it like any other app. The uninstaller restores what
 | **Animations** | Windows flow into the Dock, slide aside for Show Desktop and fly into Task View; each animation can be turned off |
 | **Mouse pointers** | 14 choices, including macOS-style, Neon, Gold, Pixel and your own colors |
 | **System Settings** | Display, sound, Bluetooth, power, VPN, default apps, language, permissions and more on Rusted's own pages |
-| **22 apps** | Replacements for the everyday apps and tools built into Windows |
+| **Security and updates** | Scans, threat history and the firewall of Microsoft Defender, and Windows updates installed from Rusted |
+| **Screen clock** | A large clock over your wallpaper when the PC is not used; off until you turn it on under Lock Screen |
+| **28 apps** | Replacements for the everyday apps and tools built into Windows |
 
 ## Screenshots
 
 <div align="center">
+
+<img src="docs/settings.png" width="760" alt="Rusted Settings, Appearance page">
 
 <img src="docs/system.png" width="760" alt="System Settings in the light theme">
 
@@ -174,6 +180,9 @@ Every app is part of the same program. Open them from Search or the Dock, or sta
 | `rusted.exe camera` | Camera |
 | `rusted.exe terminal [folder]` | Terminal with tabs |
 | `rusted.exe services` / `events` / `registry` / `disks` | Services, Event Viewer, Registry Editor, Disk Management |
+| `rusted.exe security` | Windows Security |
+| `rusted.exe tasks` / `sysinfo` / `recovery` | Task Scheduler, System Information, System Configuration |
+| `rusted.exe magnifier` / `keyboard` | Magnifier, On-Screen Keyboard |
 
 </details>
 

@@ -57,7 +57,6 @@ pub const A_RUSTED: u32 = 4;
 const A_WALLPAPER: u32 = 5;
 const A_TWEAKS: u32 = 7;
 const A_STORAGE_CLEAN: u32 = 9;
-const A_SECURITY: u32 = 12;
 const A_STARTUP: u32 = 16;
 const A_DISKS: u32 = 19;
 const A_HOME: u32 = 20;
@@ -128,6 +127,8 @@ pub enum Item {
     Slide(String, f32, std::rc::Rc<dyn Fn(f32) -> String>, more::Act),
     Do(String, String, &'static str, more::Act),
     Font(String),
+    /// state of the whole page: sign, title, second line, color
+    Hero(char, String, String, crate::gfx::Color),
 }
 
 #[derive(Clone)]
@@ -433,6 +434,9 @@ impl System {
                 let t: Vec<String> = [part(up / 86400, "day"), part(up / 3600 % 24, "hour"), part(up / 60 % 60, "minute")].into_iter().flatten().take(2).collect();
                 v.push(info("Running since the last start", if t.is_empty() { "Less than a minute".into() } else { t.join(", ") }));
                 v.push(sub("Rename this PC", "", more::RENAME));
+                v.push(sub("System information", "Every part of this PC, with a report to copy.", more::INFO));
+                v.push(sub("Environment variables", "Path and other values that programs read.", more::ENV));
+                v.push(sub("Scheduled tasks", "Programs that Windows starts by itself.", more::TASKS));
             }
             1 => {
                 v.push(Item::Art(Art::Volume));
@@ -569,9 +573,9 @@ impl System {
             }
             _ => {
                 v.push(Item::Art(Art::Shields));
-                v.push(link("Windows Security", "Virus protection, firewall and device security.", A_SECURITY, "Open", "windowsdefender:"));
-                v.push(sub("Windows Update", "See what is available.", more::UPDATES));
-                v.push(sub("Update history", "", more::HISTORY));
+                v.push(sub("Windows Security", "Virus protection, scans and firewall.", more::SECURITY));
+                v.push(sub("Windows Update", "Look for updates and install them.", more::UPDATES));
+                v.push(sub("Startup and recovery", "Restore points, advanced startup and system configuration.", more::RECOVERY));
                 let used = art::recent_use();
                 if !used.is_empty() {
                     v.push(head("Recently used"));
@@ -807,7 +811,7 @@ impl System {
 
     fn act(&mut self, id: u32, target: &str) {
         match id {
-            A_NATIVE | A_SECURITY => ui::open_native(target),
+            A_NATIVE => ui::open_native(target),
             A_DISKS => ctx::open("rusted:disks"),
             A_CLOCK => ctx::open("rusted:clock"),
             A_HOME => ctx::open_args("rusted:files", &std::env::var("USERPROFILE").unwrap_or_default()),
@@ -1187,6 +1191,18 @@ impl App for System {
                     }
                     y += ah;
                 }
+                Item::Hero(g, t, d, c) => {
+                    ui::card(s, x0, y, cw, 84.0);
+                    s.circle(x0 + 46.0, y + 42.0, 26.0, alpha(c, 0.18));
+                    s.glyph(g, x0 + 20.0, y + 16.0, 52.0, 52.0, 26.0, c);
+                    if d.is_empty() {
+                        s.text(&t, x0 + 88.0, y, cw - 104.0, 84.0, 18.0, 600, FG, Align::L);
+                    } else {
+                        s.text(&t, x0 + 88.0, y + 17.0, cw - 104.0, 27.0, 18.0, 600, FG, Align::L);
+                        s.text(&d, x0 + 88.0, y + 45.0, cw - 104.0, 20.0, T_BODY, 400, DIM, Align::L);
+                    }
+                    y += 84.0 + 10.0;
+                }
                 Item::Note(t) => {
                     let bh = s.text_block(&t, x0 + 4.0, y, cw - 8.0, 11.5, 400, DIM, true);
                     y += bh + 12.0;
@@ -1564,9 +1580,17 @@ pub fn page_for(arg: &str) -> usize {
     0
 }
 
+/// A Windows tool that is a page of System Settings but has its own icon and window
+pub fn tool(kind: Kind, page: usize) {
+    open(kind, page);
+}
+
 pub fn main(arg: Option<String>) {
-    appkit::run(Spec { kind: Kind::System, title: "System Settings".into(), w: 1080.0, h: 760.0, min: (780.0, 500.0), resizable: true }, |hwnd| {
-        let page = arg.as_deref().map(page_for).unwrap_or(0);
+    open(Kind::System, arg.as_deref().map(page_for).unwrap_or(0));
+}
+
+fn open(kind: Kind, page: usize) {
+    appkit::run(Spec { kind, title: kind.name().into(), w: 1080.0, h: 760.0, min: (780.0, 500.0), resizable: true }, |hwnd| {
         let mut sys = System {
             hwnd,
             kit: Kit::default(),

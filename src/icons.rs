@@ -28,9 +28,15 @@ pub enum Kind {
     Registry,
     Disks,
     Terminal,
+    Security,
+    Magnifier,
+    Keyboard,
+    Tasks,
+    Info,
+    Recovery,
 }
 
-pub const ALL: [Kind; 22] = [
+pub const ALL: [Kind; 28] = [
     Kind::Files,
     Kind::Notes,
     Kind::Photos,
@@ -50,6 +56,12 @@ pub const ALL: [Kind; 22] = [
     Kind::Registry,
     Kind::Disks,
     Kind::Terminal,
+    Kind::Security,
+    Kind::Magnifier,
+    Kind::Keyboard,
+    Kind::Tasks,
+    Kind::Info,
+    Kind::Recovery,
     Kind::TaskManager,
     Kind::Tweaks,
     Kind::Settings,
@@ -80,6 +92,12 @@ impl Kind {
             Kind::Registry => "registry",
             Kind::Disks => "disks",
             Kind::Terminal => "terminal",
+            Kind::Security => "security",
+            Kind::Magnifier => "magnifier",
+            Kind::Keyboard => "keyboard",
+            Kind::Tasks => "tasks",
+            Kind::Info => "sysinfo",
+            Kind::Recovery => "recovery",
         }
     }
     pub fn name(self) -> &'static str {
@@ -106,6 +124,12 @@ impl Kind {
             Kind::Registry => "Registry Editor",
             Kind::Disks => "Disk Management",
             Kind::Terminal => "Terminal",
+            Kind::Security => "Security",
+            Kind::Magnifier => "Magnifier",
+            Kind::Keyboard => "Keyboard",
+            Kind::Tasks => "Task Scheduler",
+            Kind::Info => "System Information",
+            Kind::Recovery => "System Configuration",
         }
     }
     /// AUMID of this app's windows (so the Dock groups by app instead of by rusted.exe)
@@ -133,6 +157,12 @@ impl Kind {
             Kind::Registry => "Registry",
             Kind::Disks => "Disks",
             Kind::Terminal => "Terminal",
+            Kind::Security => "Security",
+            Kind::Magnifier => "Magnifier",
+            Kind::Keyboard => "Keyboard",
+            Kind::Tasks => "Tasks",
+            Kind::Info => "Info",
+            Kind::Recovery => "Recovery",
         })
     }
     pub fn from_aumid(id: &str) -> Option<Kind> {
@@ -169,6 +199,12 @@ impl Kind {
             Kind::Registry => (rgb(0x7fb0ff), rgb(0x3344c4), '\u{E74C}'),
             Kind::Disks => (rgb(0xa8b3c2), rgb(0x475569), '\u{EDA2}'),
             Kind::Terminal => (rgb(0x4b4b50), rgb(0x0c0c0e), '\u{E756}'),
+            Kind::Security => (rgb(0x6ee7a8), rgb(0x0f9d58), '\u{EA18}'),
+            Kind::Magnifier => (rgb(0x7cc4ff), rgb(0x1d5fd1), '\u{E8A3}'),
+            Kind::Keyboard => (rgb(0xb4b4bb), rgb(0x4a4a52), '\u{E765}'),
+            Kind::Tasks => (rgb(0xffc46b), rgb(0xd9730d), '\u{E9D5}'),
+            Kind::Info => (rgb(0x7fd0ff), rgb(0x1f6fb8), '\u{E946}'),
+            Kind::Recovery => (rgb(0xa8b3c2), rgb(0x3f4b5e), '\u{E90F}'),
         }
     }
 }

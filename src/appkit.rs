@@ -491,7 +491,9 @@ pub fn run(spec: Spec, make: impl FnOnce(HWND) -> Box<dyn App>) {
         SURF.with(|s| *s.borrow_mut() = Surface::opaque(k()).ok());
         let app = make(hwnd);
         APP.with(|a| *a.borrow_mut() = Some(app));
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        // the on-screen keyboard must not take the focus
+        let quiet = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0;
+        let _ = ShowWindow(hwnd, if quiet { SW_SHOWNOACTIVATE } else { SW_SHOW });
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&m);

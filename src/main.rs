@@ -51,6 +51,7 @@ mod wlan;
 mod menu;
 mod rapikan;
 mod reg;
+mod saver;
 mod settings;
 mod control;
 mod devices;
@@ -58,9 +59,13 @@ mod media;
 mod system;
 mod sysart;
 mod taskmgr;
+mod tools;
 mod ui;
 mod genie;
 mod gpu;
+mod guard;
+mod keyboard;
+mod magnify;
 mod more;
 mod pointer;
 mod startup;
@@ -130,6 +135,8 @@ static WIN_LAUNCHER: AtomicBool = AtomicBool::new(true);
 static REDIRECT_TASKMGR: AtomicBool = AtomicBool::new(true);
 static REDIRECT_SETTINGS: AtomicBool = AtomicBool::new(true);
 static WIN_E: AtomicBool = AtomicBool::new(true);
+/// Win+Plus and Win+Ctrl+O open Rusted's tools
+static ACCESS_KEYS: AtomicBool = AtomicBool::new(true);
 static REDIRECT_APPS: AtomicBool = AtomicBool::new(true);
 static SWITCH: AtomicBool = AtomicBool::new(true);
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(true);
@@ -351,6 +358,18 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 25 => {
                     with(&LAUNCHER, |l| l.toggle_run());
                 }
+                26..=28 => {
+                    // Magnifier: larger, smaller, close
+                    let by = [1isize, -1, 0][wp.0 - 26];
+                    match FindWindowW(w!("RustedAppmagnifier"), None) {
+                        Ok(m) => {
+                            let _ = PostMessageW(Some(m), magnify::WM_ZOOM, WPARAM(by as usize), LPARAM(0));
+                        }
+                        _ if by == 1 => ctx::open("rusted:magnifier"),
+                        _ => {}
+                    }
+                }
+                29 => ctx::open("rusted:keyboard"),
                 1 => ctx::open("rusted:system"),
                 2 => {
                     with(&BAR, |b| b.panel_key(Page::Control));
@@ -438,6 +457,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
                 T_STATUS => {
                     with(&BAR, |b| b.status());
+                    saver::check();
                 }
                 T_WINS => {
                     refresh_all();
@@ -630,7 +650,8 @@ fn apply_options() {
     let msg = ctx::msg_hwnd();
     WIN_LAUNCHER.store(cfg::b("win_key_launcher"), Ordering::Relaxed);
     WIN_E.store(cfg::b("redirect_explorer") || ctx::shell(), Ordering::Relaxed);
-    REDIRECT_APPS.store(["notepad", "calculator", "photos", "explorer", "settings", "media", "control", "taskmgr", "devices", "screenshot", "paint", "clock", "stickies", "recorder", "camera", "tools"].iter().any(|k| cfg::b(&format!("redirect_{k}"))), Ordering::Relaxed);
+    REDIRECT_APPS.store(["notepad", "calculator", "photos", "explorer", "settings", "media", "control", "taskmgr", "devices", "screenshot", "paint", "clock", "stickies", "recorder", "camera", "tools", "security"].iter().any(|k| cfg::b(&format!("redirect_{k}"))), Ordering::Relaxed);
+    ACCESS_KEYS.store(cfg::b("redirect_access"), Ordering::Relaxed);
     SWITCH.store(cfg::b("app_switcher"), Ordering::Relaxed);
     VOLUME_KEYS.store(cfg::b("volume_hud"), Ordering::Relaxed);
     TASK_VIEW.store(cfg::b("task_view"), Ordering::Relaxed);
@@ -827,7 +848,15 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 post(WM_SHORTCUT, 23);
                 return LRESULT(1);
             }
+            if vk == VK_O && held(VK_CONTROL) && !held(VK_SHIFT) && !held(VK_MENU) && ACCESS_KEYS.load(Ordering::Relaxed) {
+                integrate::swallow_start();
+                post(WM_SHORTCUT, 29);
+                return LRESULT(1);
+            }
             let hit = match vk {
+                VK_OEM_PLUS | VK_ADD if ACCESS_KEYS.load(Ordering::Relaxed) => Some((WM_SHORTCUT, 26)),
+                VK_OEM_MINUS | VK_SUBTRACT if FindWindowW(w!("RustedAppmagnifier"), None).is_ok() => Some((WM_SHORTCUT, 27)),
+                VK_ESCAPE if FindWindowW(w!("RustedAppmagnifier"), None).is_ok() => Some((WM_SHORTCUT, 28)),
                 VK_TAB if TASK_VIEW.load(Ordering::Relaxed) => Some((WM_SHORTCUT, 20)),
                 VK_V if CLIP_KEY.load(Ordering::Relaxed) => Some((WM_SHORTCUT, 21)),
                 VK_OEM_PERIOD | VK_OEM_1 if EMOJI_KEY.load(Ordering::Relaxed) => Some((WM_SHORTCUT, 22)),
@@ -1084,6 +1113,13 @@ fn main() {
         "recorder" => return recorder::main(),
         "camera" => return camera::main(),
         "services" => return services::main(),
+        "security" => return system::tool(icons::Kind::Security, more::SECURITY),
+        "tasks" => return system::tool(icons::Kind::Tasks, more::TASKS),
+        "sysinfo" => return system::tool(icons::Kind::Info, more::INFO),
+        "recovery" => return system::tool(icons::Kind::Recovery, more::RECOVERY),
+        "magnifier" => return magnify::main(),
+        "keyboard" => return keyboard::main(),
+        "saver" => return saver::main(file.is_some()),
         "events" => return events::main(),
         "registry" => return registry::main(file),
         "disks" => return disks::main(),

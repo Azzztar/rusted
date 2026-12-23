@@ -72,6 +72,37 @@ pub fn sz(root: Root, path: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&u).trim_end_matches('\0').to_string())
 }
 
+/// Text of a stored value
+pub fn text(b: &[u8]) -> String {
+    let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
+}
+
+/// Every value of a key: name, type, data
+pub fn values(root: Root, path: &str) -> Vec<(String, u32, Vec<u8>)> {
+    let mut v = Vec::new();
+    let Some(k) = open(root, path, false) else { return v };
+    unsafe {
+        let (mut nl, mut dl) = (0u32, 0u32);
+        let _ = RegQueryInfoKeyW(k, None, None, None, None, None, None, None, Some(&mut nl), Some(&mut dl), None, None);
+        let mut nb = vec![0u16; nl as usize + 2];
+        let mut db = vec![0u8; dl as usize + 16];
+        for i in 0.. {
+            let (mut n, mut d, mut ty) = (nb.len() as u32, db.len() as u32, 0u32);
+            let e = RegEnumValueW(k, i, Some(windows::core::PWSTR(nb.as_mut_ptr())), &mut n, None, Some(&mut ty), Some(db.as_mut_ptr()), Some(&mut d));
+            if e == ERROR_MORE_DATA {
+                continue;
+            }
+            if e != ERROR_SUCCESS {
+                break;
+            }
+            v.push((String::from_utf16_lossy(&nb[..n as usize]), ty, db[..d as usize].to_vec()));
+        }
+        let _ = RegCloseKey(k);
+    }
+    v
+}
+
 /// Names of the subkeys of a key
 pub fn subkeys(root: Root, path: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -120,6 +151,12 @@ pub fn set_dword(root: Root, path: &str, name: &str, v: u32) -> bool {
 pub fn set_sz(root: Root, path: &str, name: &str, v: &str) -> bool {
     let b: Vec<u8> = v.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect();
     set(root, path, name, REG_SZ, &b)
+}
+
+/// Text that may refer to variables such as %USERPROFILE%
+pub fn set_text(root: Root, path: &str, name: &str, v: &str, expand: bool) -> bool {
+    let b: Vec<u8> = v.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect();
+    set(root, path, name, if expand { REG_EXPAND_SZ } else { REG_SZ }, &b)
 }
 
 pub fn set_binary(root: Root, path: &str, name: &str, v: &[u8]) -> bool {

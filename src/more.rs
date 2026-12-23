@@ -4,10 +4,12 @@
 use crate::appkit;
 use crate::cfg;
 use crate::ctx;
+use crate::guard;
 use crate::reg::{self, Root};
-use crate::services::elevated_wait;
+use crate::services::elevated_for;
 use crate::sysart::{tell, work};
 use crate::system::{Item, Pick};
+use crate::tools;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -68,8 +70,16 @@ pub const UPDATES: usize = SUB + 25;
 pub const HISTORY: usize = SUB + 26;
 pub const PERMS: usize = SUB + 27;
 pub const ACCESS: usize = SUB + 28;
+pub const SECURITY: usize = SUB + 29;
+pub const THREATS: usize = SUB + 30;
+pub const FIREWALL: usize = SUB + 31;
+pub const INFO: usize = SUB + 32;
+pub const ENV: usize = SUB + 33;
+pub const PATHS: usize = SUB + 34;
+pub const TASKS: usize = SUB + 35;
+pub const RECOVERY: usize = SUB + 36;
 /// one page for each kind of permission
-pub const CAP: usize = SUB + 29;
+pub const CAP: usize = SUB + 37;
 
 pub const PAGES: &[Page] = &[
     page("App Notifications", 0, "banners alerts", &["notifications"], true, notifications, Some(load_apps)),
@@ -97,10 +107,18 @@ pub const PAGES: &[Page] = &[
     page("Country or Region", 8, "location", &[], true, country, Some(load_countries)),
     page("Add a Language", 8, "keyboard", &[], true, add_language, Some(load_formats)),
     page("Typing", 8, "keyboard repeat cursor blink autocorrect spelling", &["typing", "keyboard"], false, typing, None),
-    page("Available Updates", 9, "windows update check", &["windowsupdate-action", "windowsupdate-options", "windowsupdate"], false, updates, Some(load_updates)),
+    page("Available Updates", 9, "windows update check", &["windowsupdate-action", "windowsupdate-options", "windowsupdate"], false, guard::updates, Some(guard::load_updates)),
     page("Update History", 9, "installed updates", &["windowsupdate-history"], false, history, Some(load_history)),
     page("App Permissions", 9, "privacy camera microphone location contacts", &["privacy"], false, permissions, None),
     page("Accessibility", 5, "narrator magnifier sticky keys contrast", &["easeofaccess"], false, access, None),
+    page("Windows Security", 9, "virus antivirus defender scan malware firewall protection", &["windowsdefender"], false, guard::security, Some(guard::load_security)),
+    page("Threat History", 9, "virus quarantine", &[], false, guard::threats, Some(guard::load_threats)),
+    page("Firewall Apps", 9, "allow app connection network", &[], true, guard::firewall, None),
+    page("System Information", 0, "hardware memory processor bios graphics specs", &[], false, tools::info_page, Some(tools::load_info)),
+    page("Environment Variables", 0, "path java home", &[], true, tools::env_page, None),
+    page("Folders in Path", 0, "environment variable", &[], false, tools::paths_page, None),
+    page("Scheduled Tasks", 0, "task scheduler automatic", &[], true, tools::tasks_page, Some(tools::load_tasks)),
+    page("Startup and Recovery", 9, "system configuration safe mode restore point uefi bios advanced boot msconfig", &["recovery"], false, tools::recovery_page, None),
 ];
 
 /// Title, main page and whether there is a search field
@@ -147,34 +165,34 @@ pub fn page_for(a: &str) -> Option<usize> {
 
 // ---------- rows ----------
 
-fn head(s: &str) -> Item {
+pub fn head(s: &str) -> Item {
     Item::Head(s.into())
 }
-fn note(s: &str) -> Item {
+pub fn note(s: &str) -> Item {
     Item::Note(s.into())
 }
-fn info(a: &str, b: impl Into<String>) -> Item {
+pub fn info(a: &str, b: impl Into<String>) -> Item {
     Item::Info(a.into(), b.into())
 }
 pub fn sub(t: &str, d: &str, p: usize) -> Item {
     Item::Sub(t.into(), d.into(), p)
 }
-fn flip(t: &str, d: &str, on: bool, f: impl Fn(HWND, bool) + 'static) -> Item {
+pub fn flip(t: &str, d: &str, on: bool, f: impl Fn(HWND, bool) + 'static) -> Item {
     Item::Flip(t.into(), d.into(), on, Rc::new(move |h, v| f(h, v > 0.5)))
 }
-fn choose(t: &str, d: &str, list: Vec<String>, at: Option<usize>, f: impl Fn(HWND, usize) + 'static) -> Item {
+pub fn choose(t: &str, d: &str, list: Vec<String>, at: Option<usize>, f: impl Fn(HWND, usize) + 'static) -> Item {
     Item::Choose(t.into(), d.into(), list, at, Rc::new(move |h, v| f(h, v as usize)))
 }
 fn slide(t: &str, v: f32, say: impl Fn(f32) -> String + 'static, f: impl Fn(HWND, f32) + 'static) -> Item {
     Item::Slide(t.into(), v, Rc::new(say), Rc::new(f))
 }
-fn button(t: &str, d: &str, b: &'static str, f: impl Fn(HWND) + 'static) -> Item {
+pub fn button(t: &str, d: &str, b: &'static str, f: impl Fn(HWND) + 'static) -> Item {
     Item::Do(t.into(), d.into(), b, Rc::new(move |h, _| f(h)))
 }
-fn choice(g: char, name: &str, sub: &str, on: bool, f: impl Fn(HWND) + 'static) -> Item {
+pub fn choice(g: char, name: &str, sub: &str, on: bool, f: impl Fn(HWND) + 'static) -> Item {
     Item::Pick(g, name.into(), sub.into(), on, Pick::Run(Rc::new(move |h, _| f(h))))
 }
-fn still(g: char, name: &str, sub: &str) -> Item {
+pub fn still(g: char, name: &str, sub: &str) -> Item {
     Item::Pick(g, name.into(), sub.into(), false, Pick::Nothing)
 }
 fn strings(l: &[&str]) -> Vec<String> {
@@ -183,30 +201,30 @@ fn strings(l: &[&str]) -> Vec<String> {
 
 // ---------- slow answers ----------
 
-type Table = Vec<Vec<String>>;
+pub type Table = Vec<Vec<String>>;
 static STORE: Mutex<Option<HashMap<&'static str, Table>>> = Mutex::new(None);
 
-fn put(k: &'static str, v: Table) {
+pub fn put(k: &'static str, v: Table) {
     STORE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(k, v);
 }
-fn got(k: &'static str) -> Option<Table> {
+pub fn got(k: &'static str) -> Option<Table> {
     STORE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(k).cloned())
 }
-fn drop_(k: &'static str) {
+pub fn drop_(k: &'static str) {
     if let Some(m) = STORE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         m.remove(k);
     }
 }
 /// One line of text kept for a page, such as an error
-fn word(k: &'static str) -> String {
+pub fn word(k: &'static str) -> String {
     got(k).and_then(|t| t.first().and_then(|r| r.first().cloned())).unwrap_or_default()
 }
-fn say(k: &'static str, s: &str) {
+pub fn say(k: &'static str, s: &str) {
     put(k, vec![vec![s.to_string()]]);
 }
 
 /// PowerShell with values handed over as variables, never as part of the command. Returns output and errors.
-fn shell(cmd: &str, vars: &[(&str, &str)]) -> (String, String) {
+pub fn shell(cmd: &str, vars: &[(&str, &str)]) -> (String, String) {
     use std::os::windows::process::CommandExt;
     let all = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; {cmd}");
     let mut c = std::process::Command::new("powershell.exe");
@@ -221,16 +239,16 @@ fn shell(cmd: &str, vars: &[(&str, &str)]) -> (String, String) {
 }
 
 /// Lines of tab separated values
-fn table(cmd: &str) -> Table {
+pub fn table(cmd: &str) -> Table {
     shell(cmd, &[]).0.lines().filter(|l| !l.trim().is_empty()).map(|l| l.split('\t').map(|c| c.trim().to_string()).collect()).collect()
 }
 
-fn cell(r: &[String], i: usize) -> &str {
+pub fn cell(r: &[String], i: usize) -> &str {
     r.get(i).map(|s| s.as_str()).unwrap_or("")
 }
 
 /// A value inside single quotes for PowerShell, which also accepts curly ones as quotes
-fn quoted(s: &str) -> String {
+pub fn quoted(s: &str) -> String {
     let mut o = String::from("'");
     for c in s.chars().filter(|c| !c.is_control()) {
         if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
@@ -254,10 +272,15 @@ fn base64(b: &[u8]) -> String {
     o
 }
 
+/// Arguments for a hidden PowerShell that runs the command
+pub fn encoded(cmd: &str) -> String {
+    let wide: Vec<u8> = cmd.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    format!("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}", base64(&wide))
+}
+
 /// Run a command as administrator; Windows asks the user first
-fn admin(cmd: &str) -> Result<(), &'static str> {
-    let wide: Vec<u8> = format!("$ErrorActionPreference='Stop'; try {{ {cmd}; exit 0 }} catch {{ exit 1 }}").encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    match elevated_wait("powershell.exe", &format!("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}", base64(&wide))) {
+pub fn admin(cmd: &str) -> Result<(), &'static str> {
+    match elevated_for("powershell.exe", &encoded(&format!("$ErrorActionPreference='Stop'; try {{ {cmd}; exit 0 }} catch {{ exit 1 }}")), 600_000) {
         Some(0) => Ok(()),
         Some(_) => Err("Windows did not accept this change."),
         None => Err("Administrator rights are needed for this change."),
@@ -265,7 +288,7 @@ fn admin(cmd: &str) -> Result<(), &'static str> {
 }
 
 /// Run something slow and show what went wrong; `again` refreshes the page
-fn later(h: HWND, f: impl FnOnce() -> Result<(), String> + Send + 'static, again: Option<fn()>) {
+pub fn later(h: HWND, f: impl FnOnce() -> Result<(), String> + Send + 'static, again: Option<fn()>) {
     let to = h.0 as isize;
     work(h, move || {
         let r = f();
@@ -279,7 +302,7 @@ fn later(h: HWND, f: impl FnOnce() -> Result<(), String> + Send + 'static, again
     });
 }
 
-fn changed(what: PCWSTR) {
+pub fn changed(what: PCWSTR) {
     unsafe {
         let mut r = 0usize;
         let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 300, Some(&mut r));
@@ -1220,24 +1243,61 @@ fn proxy(_: HWND, _: &str) -> Vec<Item> {
 
 // ---------- personalization ----------
 
+fn lock_picture(h: HWND, p: String) {
+    later(h, move || {
+        use windows::Storage::{FileAccessMode, StorageFile};
+        let r = StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_str())).and_then(|a| a.join()).and_then(|f| f.OpenAsync(FileAccessMode::Read)).and_then(|a| a.join()).and_then(|s| windows::System::UserProfile::LockScreen::SetImageStreamAsync(&s)).and_then(|a| a.join());
+        r.map_err(|_| "Windows did not accept this picture for the lock screen.".to_string())
+    }, None);
+}
+
 fn lock(_: HWND, _: &str) -> Vec<Item> {
     const ADS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager";
-    vec![
-        head("Lock screen"),
-        button("Picture", "Shown before you sign in.", "Choose\u{2026}", |h| {
-            let f = [("Pictures", "*.jpg;*.jpeg;*.png;*.bmp"), ("All Files", "*.*")];
-            let Some(p) = appkit::open_file(h, &f) else { return };
-            later(h, move || {
-                use windows::Storage::{FileAccessMode, StorageFile};
-                let r = StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_str())).and_then(|a| a.join()).and_then(|f| f.OpenAsync(FileAccessMode::Read)).and_then(|a| a.join()).and_then(|s| windows::System::UserProfile::LockScreen::SetImageStreamAsync(&s)).and_then(|a| a.join());
-                r.map_err(|_| "Windows did not accept this picture for the lock screen.".to_string())
-            }, None);
+    const AFTER: [&str; 7] = ["0", "1", "2", "3", "5", "10", "15"];
+    const STYLE: [&str; 3] = ["wallpaper", "color", "black"];
+    let (after, style) = (cfg::s("saver_after"), cfg::s("saver_style"));
+    let on = after != "0";
+    let mut v = vec![
+        head("Screen clock"),
+        choose("Show a large clock", "When this PC is not used. Videos and full-screen programs are not covered.", strings(&["Never", "After 1 minute", "After 2 minutes", "After 3 minutes", "After 5 minutes", "After 10 minutes", "After 15 minutes"]), AFTER.iter().position(|a| *a == after), |_, i| {
+            cfg::set("saver_after", AFTER[i]);
+            cfg::notify();
+        }),
+        choose("Background", "", strings(&["Wallpaper", "Accent Color", "Black"]), STYLE.iter().position(|a| *a == style), |_, i| {
+            cfg::set("saver_style", STYLE[i]);
+            cfg::notify();
+        }),
+    ];
+    if on {
+        v.push(flip("Lock when the clock closes", "Windows then asks for your PIN or password. The clock itself does not protect this PC.", cfg::b("saver_lock"), |_, on| {
+            cfg::set("saver_lock", if on { "1" } else { "0" });
+            cfg::notify();
+        }));
+    }
+    v.push(button("Try it", "", "Show Now", |_| {
+        let _ = std::process::Command::new(std::env::current_exe().unwrap_or_default()).args(["saver", "preview"]).spawn();
+    }));
+    v.extend([
+        head("Windows lock screen"),
+        button("Match the wallpaper", "Uses your desktop picture on the lock screen.", "Use Wallpaper", |h| {
+            let p = crate::desktop::picture();
+            if std::path::Path::new(&p).is_file() {
+                lock_picture(h, p);
+            } else {
+                appkit::warn(h, "The desktop has no picture right now.");
+            }
+        }),
+        button("Another picture", "Shown before you sign in.", "Choose\u{2026}", |h| {
+            if let Some(p) = appkit::open_file(h, &[("Pictures", "*.jpg;*.jpeg;*.png;*.bmp"), ("All Files", "*.*")]) {
+                lock_picture(h, p);
+            }
         }),
         flip("Tips and facts on the lock screen", "", reg::dword(Root::Cu, ADS, "RotatingLockScreenOverlayEnabled") != Some(0), |_, on| {
             reg::set_dword(Root::Cu, ADS, "RotatingLockScreenOverlayEnabled", on as u32);
         }),
         button("Lock now", "", "Lock", |_| crate::sys::power(crate::sys::Power::Lock)),
-    ]
+    ]);
+    v
 }
 
 fn load_fonts() {
@@ -1286,9 +1346,9 @@ fn access(_: HWND, _: &str) -> Vec<Item> {
     let tool = |t: &str, d: &str, exe: &'static str| button(t, d, "Open", move |_| ctx::open_raw(exe));
     vec![
         head("Tools"),
-        tool("Magnifier", "Makes a part of the screen larger. Win+Esc closes it.", "magnify.exe"),
+        button("Magnifier", "Makes the screen larger. Win+Plus opens it, Win+Esc closes it.", "Open", |_| ctx::open("rusted:magnifier")),
         tool("Narrator", "Reads the screen aloud. Win+Ctrl+Enter turns it off.", "narrator.exe"),
-        tool("On-Screen Keyboard", "", "osk.exe"),
+        button("On-Screen Keyboard", "Win+Ctrl+O opens it.", "Open", |_| ctx::open("rusted:keyboard")),
         head("Keyboard"),
         flip("Sticky Keys", "Press Shift, Ctrl, Alt and Win one after another instead of together.", k.dwFlags.0 & 1 != 0, sticky(1)),
         flip("Shortcut for Sticky Keys", "Pressing Shift five times turns them on.", k.dwFlags.0 & 4 != 0, sticky(4)),
@@ -1691,45 +1751,6 @@ fn typing(_: HWND, _: &str) -> Vec<Item> {
 
 // ---------- updates ----------
 
-fn load_updates() {
-    let (o, e) = shell("$ErrorActionPreference='Stop'; $r=(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0'); foreach ($u in $r.Updates) { \"$($u.Title -replace \"`t\",' ')`t$($u.MaxDownloadSize)`t$($u.IsDownloaded)`t$($u.BrowseOnly)\" }; 'END'", &[]);
-    if o.lines().last().map(|l| l.trim()) == Some("END") {
-        let mut t: Table = o.lines().filter(|l| l.contains('\t')).map(|l| l.split('\t').map(|c| c.trim().to_string()).collect()).collect();
-        t.sort_by_key(|r| cell(r, 3) == "True");
-        put("updates", t);
-        drop_("updates_error");
-    } else {
-        put("updates", Vec::new());
-        say("updates_error", if e.contains("8024402") || e.contains("80072") { "The update server cannot be reached. Check your connection." } else { "Windows could not look for updates now." });
-    }
-}
-
-fn updates(_: HWND, _: &str) -> Vec<Item> {
-    let native = || Item::Link("Install updates".into(), "Windows downloads and installs them in its own window.".into(), crate::system::A_NATIVE, "Windows Settings", "ms-settings:windowsupdate-action".into());
-    let mut v = vec![head("Windows Update")];
-    let err = word("updates_error");
-    match got("updates") {
-        None => v.push(still('\u{E895}', "Looking for updates\u{2026}", "This can take a minute.")),
-        Some(_) if !err.is_empty() => v.push(still('\u{E7BA}', &err, "")),
-        Some(l) if l.is_empty() => v.push(still('\u{E73E}', "Windows is up to date", "")),
-        Some(l) => {
-            for r in l {
-                let about = [if cell(&r, 3) == "True" { "Optional" } else { "" }, if cell(&r, 2) == "True" { "Downloaded" } else { "Not downloaded yet" }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  \u{00B7}  ");
-                v.push(still('\u{E896}', &r[0].replace(" - ", ", "), &about));
-            }
-            v.push(native());
-        }
-    }
-    if got("updates").is_some() {
-        v.push(button("Look again", "", "Check Now", |h| {
-            drop_("updates");
-            work(h, load_updates);
-        }));
-    }
-    v.push(sub("Update history", "", HISTORY));
-    v
-}
-
 fn load_history() {
     if got("history").is_none() {
         put("history", table("$s=(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); $n=$s.GetTotalHistoryCount(); if ($n) { $s.QueryHistory(0,[Math]::Min($n,60)) | Where-Object Title | ForEach-Object { \"$($_.Title -replace \"`t\",' ')`t$($_.Date.ToLocalTime().ToString('d MMMM yyyy', [cultureinfo]'en-US'))`t$($_.ResultCode)\" } }"));
@@ -1880,7 +1901,7 @@ mod tests {
         for k in ["langs", "home", "net", "bat", "hungry"] {
             println!("{k}: {:?}", got(k));
         }
-        load_updates();
+        guard::load_updates();
         println!("updates: {:?} {}", got("updates"), word("updates_error"));
     }
 
