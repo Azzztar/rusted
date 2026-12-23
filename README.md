@@ -12,9 +12,9 @@ Written in Rust with Win32 and Direct2D. No WebView, no Electron, one small `rus
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
 ![Rust](https://img.shields.io/badge/Rust-2021-b7410e)
 
-<a href="docs/demo.mp4"><img src="docs/demo.webp" width="820" alt="Rusted demo: Dock, Search, Files, System Settings, Security, themes, on-screen keyboard and screen clock"></a>
+<a href="https://github.com/Azzztar/rusted/releases/download/v1.8.0/RustedDemo.mp4"><img src="docs/demo.webp" width="820" alt="Rusted demo: Dock, Search, Files, System Settings, Security, themes, on-screen keyboard and screen clock"></a>
 
-[Watch the demo in full quality](docs/demo.mp4)
+[Download the full-quality video](https://github.com/Azzztar/rusted/releases/download/v1.8.0/RustedDemo.mp4)
 
 </div>
 
