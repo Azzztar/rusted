@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "rusted"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "embed-resource",
  "windows",

@@ -186,6 +186,52 @@ pub fn maximized() -> Option<HWND> {
     (!out.is_invalid()).then_some(out)
 }
 
+/// The window in use; a minimized one can still count as the front one for Windows
+pub fn front() -> HWND {
+    unsafe {
+        let h = GetForegroundWindow();
+        if IsIconic(h).as_bool() {
+            HWND::default()
+        } else {
+            h
+        }
+    }
+}
+
+/// Without Explorer, Windows leaves minimized windows on the screen as small title bars. They go out
+/// of sight only when the arrangement says "hide" and a task window is registered.
+pub fn hide_minimized(task: HWND) {
+    unsafe {
+        let n = std::mem::size_of::<MINIMIZEDMETRICS>() as u32;
+        let mut m = MINIMIZEDMETRICS { cbSize: n, ..Default::default() };
+        if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, n, Some(&mut m as *mut _ as _), Default::default()).is_ok() && m.iArrange.0 & ARW_HIDE == 0 {
+            m.iArrange = MINIMIZEDMETRICS_ARRANGE(ARW_HIDE);
+            let _ = SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, n, Some(&mut m as *mut _ as _), Default::default());
+        }
+        taskman(task);
+        // the ones that are already on the screen
+        unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
+            let mut r = RECT::default();
+            if IsIconic(h).as_bool() && is_app_window(h) && GetWindowRect(h, &mut r).is_ok() && r.left > -10000 {
+                let _ = SetWindowPos(h, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+            TRUE
+        }
+        let _ = EnumWindows(Some(cb), LPARAM(0));
+    }
+}
+
+/// Register the task window of the shell; an empty handle gives the place free for Explorer
+pub fn taskman(h: HWND) {
+    unsafe {
+        let Ok(u) = windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("user32.dll")) else { return };
+        if let Some(f) = windows::Win32::System::LibraryLoader::GetProcAddress(u, windows::core::s!("SetTaskmanWindow")) {
+            let f: extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
+            let _ = f(h);
+        }
+    }
+}
+
 /// Bawa jendela ke depan (pulihkan kalau diminimalkan)
 pub fn activate(h: HWND) {
     if unsafe { IsIconic(h) }.as_bool() && crate::genie::restore(h, crate::dock::target(h)) {

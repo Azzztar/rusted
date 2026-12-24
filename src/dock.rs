@@ -416,7 +416,7 @@ impl Dock {
 
     pub fn refresh(&mut self, force: bool) {
         let list = wins::list();
-        let fg = unsafe { GetForegroundWindow() };
+        let fg = wins::front();
         struct Spec {
             key: String,
             kind: Kind,
@@ -1105,7 +1105,7 @@ impl Dock {
                     self.bounce(i);
                     return;
                 }
-                let fg = unsafe { GetForegroundWindow() };
+                let fg = wins::front();
                 if let Some(p) = it.wins.iter().position(|w| *w == fg) {
                     if it.wins.len() > 1 {
                         wins::activate(it.wins[(p + 1) % it.wins.len()]);

@@ -1,6 +1,6 @@
 [package]
 name = "rusted"
-version = "1.8.0"
+version = "1.8.1"
 description = "A lightweight macOS-style desktop and app suite for Windows"
 edition = "2021"
 

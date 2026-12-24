@@ -996,6 +996,7 @@ fn back_to_explorer() {
         unsafe {
             let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&r as *const RECT as _), SPIF_SENDCHANGE);
         }
+        wins::taskman(HWND::default());
         // jendela desktop ditutup dulu supaya Explorer mau jadi shell lagi
         let d = ctx::hwnd(&ctx::DESKTOP);
         DESKTOP.with(|c| *c.borrow_mut() = None);
@@ -1245,6 +1246,7 @@ fn main() {
     let mut hooks = Vec::new();
     unsafe {
         if shell {
+            wins::hide_minimized(msg);
             apply_work_area();
             if has("--login") {
                 std::thread::spawn(startup::run_startup_apps);
